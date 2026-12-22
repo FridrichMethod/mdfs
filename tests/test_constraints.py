@@ -219,3 +219,26 @@ def test_constrained_steppers_hold_constraints_and_energy(integrator):
     assert float(jnp.max(jnp.abs(dev))) < 1e-4  # nm
     assert float(jnp.max(jnp.abs(along))) < 1e-3  # nm/ps
     assert float((total.max() - total.min()) / total.mean()) < 0.02
+
+
+@pytest.mark.parametrize("integrator", ["verlet", "baoab"])
+def test_constrained_steppers_reject_mismatched_masses(integrator):
+    _mass, _R0, cset = _toy_trimer()
+    with pytest.raises(ValueError, match="masses"):
+        _make_stepper(integrator, jnp.sum, 0.002, np.array([8.0, 3.0, 3.0]), cset)
+
+
+def test_constrained_stepper_accepts_every_mass_form():
+    mass, R0, cset = _toy_trimer()
+    for m in (jnp.asarray(mass, dtype=jnp.float32), mass[:, None]):
+        _make_stepper("verlet", jnp.sum, 0.002, m, cset)
+    equal = C.make_constraint_set(cset.pairs, cset.lengths, np.full(3, 2.0), 3)
+    _make_stepper("verlet", jnp.sum, 0.002, 2.0, equal)
+
+    # A traced mass has no value to compare, and differentiating through it must keep working.
+    def final_x(m):
+        step = _make_stepper("verlet", lambda R: jnp.sum(R[:, 0]), 0.002, m, cset)
+        state, _ = step(mdfs.State(R0, jnp.zeros((3, 3)), jnp.zeros(3), 0.0), None)
+        return jnp.sum(state.R[:, 0])
+
+    assert jnp.all(jnp.isfinite(jax.grad(final_x)(jnp.asarray(mass))))
