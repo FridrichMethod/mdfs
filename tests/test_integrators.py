@@ -73,9 +73,27 @@ def test_baoab_equipartition():
     step = langevin_baoab(energy_fn, shift, dt, mass, LangevinParams(gamma=5.0, temperature=temp))
     state = State(R0, V0, jnp.zeros(3), 0.0)
     k2 = jax.random.PRNGKey(3)
-    temps = []
+    temps, x2 = [], []
     for i in range(4000):
         state, k2 = step(state, k2)
         if i >= 2000 and i % 5 == 0:
             temps.append(float(temperature(state.V, mass)))
+            x2.append(float(jnp.mean(state.R**2)))
     assert np.mean(temps) == pytest.approx(temp, rel=0.05)
+    # The thermostat pins <v^2> even if forces or drifts are wrong; <x^2> = kT / k is not pinned.
+    assert k * np.mean(x2) == pytest.approx(BOLTZMANN_KJ_PER_MOL_K * temp, rel=0.05)
+
+
+def test_baoab_friction_rate():
+    """Free-particle velocities decorrelate as ``exp(-gamma t)``."""
+    n, mass, temp, gamma, dt, n_steps = 5000, 12.0, 300.0, 5.0, 0.005, 40
+    _, shift = free()
+    V0 = maxwell_boltzmann_velocities(jax.random.PRNGKey(4), mass, temp, n)
+    step = langevin_baoab(
+        lambda R: 0.0 * jnp.sum(R), shift, dt, mass, LangevinParams(gamma=gamma, temperature=temp)
+    )
+    state, key = State(jnp.zeros((n, 3)), V0, jnp.zeros(3), 0.0), jax.random.PRNGKey(5)
+    for _ in range(n_steps):
+        state, key = step(state, key)
+    corr = float(jnp.sum(state.V * V0) / jnp.sum(V0 * V0))
+    assert corr == pytest.approx(np.exp(-gamma * dt * n_steps), abs=0.03)
