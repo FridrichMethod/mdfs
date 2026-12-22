@@ -30,23 +30,28 @@ class MinimizationResult:
     energy: float  # final potential energy, kJ/mol
     initial_energy: float  # potential energy before minimization, kJ/mol
     n_steps: int  # iterations actually performed
-    converged: bool = True  # whether the optimizer reported convergence
+    converged: bool  # whether the minimizer met its convergence criterion
 
 
 def steepest_descent(
     energy_fn: EnergyFn,
     R0: jax.Array,
     n_steps: int = 500,
-    learning_rate: float = 2e-5,
+    learning_rate: float = 1e-6,
     max_step: float = 0.002,
     eps: float = _EPS,
+    force_tol: float = 10.0,
 ) -> MinimizationResult:
     """Steepest descent with a per-atom displacement cap (``max_step`` nm).
 
     Robust from clashy starts: the cap prevents a single large force from
-    exploding the geometry. The conservative defaults decrease energy
-    monotonically on stiff (bonded) systems; for deeper minimization prefer
-    :func:`minimize_energy` (BFGS). Returns the minimized positions and energies.
+    exploding the geometry. A fixed step is only stable while ``learning_rate`` is below
+    ``2 / lambda_max``, ``lambda_max`` being the largest curvature (Hessian eigenvalue):
+    about 1.3e-6 nm^2 mol/kJ for poly_A, just above the default. Soft modes relax
+    slowly at that rate, so for deeper minimization prefer :func:`minimize_energy` (BFGS).
+
+    Always takes ``n_steps`` steps, then sets ``converged`` if the largest per-atom force
+    is below ``force_tol`` (kJ/mol/nm); a few hundred steps rarely get a protein there.
     """
     force_fn = grad(energy_fn)
     e0 = float(energy_fn(R0))
@@ -62,8 +67,13 @@ def steepest_descent(
     R = R0
     for _ in range(n_steps):
         R = step(R)
+    max_force = float(jnp.max(jnp.linalg.norm(force_fn(R), axis=1)))
     return MinimizationResult(
-        positions=R, energy=float(energy_fn(R)), initial_energy=e0, n_steps=n_steps
+        positions=R,
+        energy=float(energy_fn(R)),
+        initial_energy=e0,
+        n_steps=n_steps,
+        converged=max_force < force_tol,
     )
 
 
