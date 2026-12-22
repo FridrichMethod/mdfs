@@ -76,7 +76,9 @@ def make_energy_fn(
     displacement_fn, shift_fn, sim_box = _build_space(box)
     if box is not None:
         _check_cutoffs(sim_box, nonbonded)
-    return total_energy_fn(displacement_fn, bonded, nonbonded), shift_fn, sim_box
+    # Reporters call this between steps; without jit it would run op by op, slowly on GPU.
+    energy_fn = jax.jit(total_energy_fn(displacement_fn, bonded, nonbonded))
+    return energy_fn, shift_fn, sim_box
 
 
 def simulate_nve(
