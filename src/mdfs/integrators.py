@@ -2,8 +2,8 @@
 
 Forces are obtained by automatic differentiation of a pure energy function
 ``energy_fn(R) -> scalar`` (periodic boundary conditions, if any, are baked into
-that closure and into ``shift_fn``). This keeps integrators independent of how
-the energy/neighbor list is constructed.
+that closure; positions themselves are never wrapped). This keeps integrators
+independent of how the energy/neighbor list is constructed.
 """
 
 from __future__ import annotations

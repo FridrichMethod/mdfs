@@ -26,7 +26,10 @@ def periodic(box: jax.Array) -> tuple[DisplacementFn, ShiftFn]:
     ``box`` is shape (D,) with side lengths (e.g., ``jnp.array([Lx, Ly, Lz])``) in nm.
 
     - displacement_fn returns the nearest-image displacement.
-    - shift_fn drifts positions and wraps them back into [0, L) per dimension.
+    - shift_fn drifts positions **without** wrapping them. Bonded terms and constraints
+      use raw coordinate differences, so wrapping atoms one by one would tear apart any
+      molecule that crosses a box face. Start from whole molecules, and use :func:`wrap`
+      only on coordinates meant for output.
 
     Note: For MIC to be valid, short-range cutoffs should satisfy r_cut <= min(box)/2.
     """
@@ -39,15 +42,16 @@ def periodic(box: jax.Array) -> tuple[DisplacementFn, ShiftFn]:
         return dR - box * jnp.round(dR * inv_box)
 
     def shift_fn(R: jax.Array, dR: jax.Array) -> jax.Array:
-        R_new = R + dR
-        # wrap into [0, L) with floor-based modular arithmetic
-        return R_new - box * jnp.floor(R_new * inv_box)
+        return R + dR
 
     return displacement_fn, shift_fn
 
 
 def wrap(R: jax.Array, box: jax.Array) -> jax.Array:
-    """Convenience helper to wrap arbitrary coordinates into [0, L) under orthorhombic PBC."""
+    """Wrap coordinates atom by atom into [0, L) under orthorhombic PBC, for output only.
+
+    Do not simulate from the result: molecules that straddle a box face are split.
+    """
     box = jnp.asarray(box)
     inv_box = 1.0 / box
     return R - box * jnp.floor(R * inv_box)

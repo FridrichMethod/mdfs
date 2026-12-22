@@ -13,7 +13,7 @@ StrPath = str | os.PathLike[str]
 # A pairwise displacement function ``(Ra, Rb) -> Rb - Ra`` (with optional PBC).
 DisplacementFn = Callable[[jax.Array, jax.Array], jax.Array]
 
-# A position-update function ``(R, dR) -> R + dR`` (with optional PBC wrapping).
+# A position-update function ``(R, dR) -> R + dR``.
 ShiftFn = Callable[[jax.Array, jax.Array], jax.Array]
 
 # A pure potential-energy function ``E(R) -> scalar``.

@@ -54,8 +54,8 @@ def _max_displacement(
 ) -> jax.Array:
     """Largest per-particle displacement since the last rebuild (minimum-image).
 
-    Uses ``displacement_fn`` so a periodic box-face crossing (which ``shift_fn``
-    wraps by ~L in raw coordinates) is not mistaken for a large displacement.
+    Uses ``displacement_fn`` so coordinates that were wrapped into the box (a jump of
+    ~L in raw coordinates) are not mistaken for a large displacement.
     """
     return jnp.max(jnp.linalg.norm(displacement_fn(ref_R, R), axis=1))
 

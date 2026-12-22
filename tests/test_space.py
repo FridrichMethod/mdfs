@@ -25,12 +25,13 @@ def test_periodic_minimum_image():
     assert np.allclose(d, [[-2.0, 0.0, 0.0]])
 
 
-def test_periodic_shift_wraps():
+def test_periodic_shift_does_not_wrap():
+    # Wrapping during integration would split molecules at a box face.
     box = jnp.array([5.0, 5.0, 5.0])
     _, shift = periodic(box)
     R = jnp.array([[4.5, 0.0, 0.0]])
-    dR = jnp.array([[1.0, 0.0, 0.0]])  # 5.5 -> wraps to 0.5
-    assert np.allclose(np.array(shift(R, dR)), [[0.5, 0.0, 0.0]])
+    dR = jnp.array([[1.0, 0.0, 0.0]])
+    assert np.allclose(np.array(shift(R, dR)), [[5.5, 0.0, 0.0]])
 
 
 def test_wrap_into_box():
