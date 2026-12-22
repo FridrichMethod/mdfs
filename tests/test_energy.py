@@ -148,6 +148,34 @@ def test_exception_energy_matches_manual():
     assert float(energy.exception_energy(R, nb, disp)) == pytest.approx(expected, rel=1e-6)
 
 
+@pytest.mark.parametrize("pairs", [None, [[0, 1], [0, 2], [1, 2]]], ids=["dense", "pairs"])
+def test_epsilon_gradient_finite_with_zero_epsilon_atom(pairs):
+    # Hydroxyl and water hydrogens have epsilon = 0, where sqrt(eps_i * eps_j) is infinitely steep.
+    R = jnp.array([[0.0, 0.0, 0.0], [0.35, 0.0, 0.0], [0.0, 0.4, 0.0]])
+    disp, _ = mdfs.free()
+
+    def e(eps_type):
+        nb = energy.NonbondedSet(
+            pairs=None if pairs is None else jnp.array(pairs),
+            types=jnp.arange(3),
+            q=jnp.zeros(3),
+            lj_params=energy.LJMixParams(eps_type, jnp.array([0.3, 0.32, 0.1])),
+            exclude_mask=jnp.zeros((3, 3), dtype=bool),
+            exc_pairs=jnp.zeros((0, 2), dtype=jnp.int32),
+            exc_qq=jnp.zeros(0),
+            exc_sigma=jnp.zeros(0),
+            exc_eps=jnp.zeros(0),
+        )
+        return energy.nonbonded_energy(R, nb, disp)
+
+    eps_type = jnp.array([1.0, 0.5, 0.0])
+    g = np.array(jax.grad(e)(eps_type))
+    assert np.all(np.isfinite(g))
+    h = jnp.array([1e-5, 0.0, 0.0])
+    fd = (float(e(eps_type + h)) - float(e(eps_type - h))) / 2e-5
+    assert g[0] == pytest.approx(fd, rel=1e-6)
+
+
 def test_dsf_value_and_force_zero_at_cutoff():
     rc, alpha, qiqj = 1.0, 2.0, 0.5
     e_at_rc = float(

@@ -37,6 +37,16 @@ def _safe_norm(
     return jnp.sqrt(jnp.sum(x * x, axis=axis, keepdims=keepdims) + eps * eps)
 
 
+def _safe_sqrt(x: jax.Array) -> jax.Array:
+    """Exact square root whose gradient at ``x == 0`` is 0 by convention, not infinite.
+
+    The inner ``where`` is needed because reverse mode also differentiates the branch
+    that is not selected, where ``0 * inf`` would give NaN.
+    """
+    zero = x == 0
+    return jnp.where(zero, 0.0, jnp.sqrt(jnp.where(zero, 1.0, x)))
+
+
 # ---------------------------------------------------------------------------
 # Bonded terms
 # ---------------------------------------------------------------------------
@@ -125,7 +135,7 @@ def lj_mixed_eps_sigma(
     types_i: jax.Array, types_j: jax.Array, params: LJMixParams
 ) -> tuple[jax.Array, jax.Array]:
     """Lorentz-Berthelot mixing: ``sig_ij = (sig_i + sig_j)/2``, ``eps_ij = sqrt(eps_i eps_j)``."""
-    eps_ij = jnp.sqrt(params.eps_type[types_i] * params.eps_type[types_j])
+    eps_ij = _safe_sqrt(params.eps_type[types_i] * params.eps_type[types_j])
     sig_ij = 0.5 * (params.sig_type[types_i] + params.sig_type[types_j])
     return eps_ij, sig_ij
 
@@ -293,7 +303,7 @@ def _nonbonded_dense(
 
     lj_eps = nb.lj_params.eps_type[nb.types]
     lj_sig = nb.lj_params.sig_type[nb.types]
-    eps_ij = jnp.sqrt(lj_eps[:, None] * lj_eps[None, :])
+    eps_ij = _safe_sqrt(lj_eps[:, None] * lj_eps[None, :])
     sig_ij = 0.5 * (lj_sig[:, None] + lj_sig[None, :])
     qiqj = nb.q[:, None] * nb.q[None, :]
 
