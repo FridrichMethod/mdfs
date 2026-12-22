@@ -43,9 +43,10 @@ def main() -> None:
         ),
     )
     total = np.array(total)
-    drift = (total.max() - total.min()) / abs(total.mean())
     print(f"NVE: {sp.n_atoms} atoms, 4000 steps (2 ps)")
-    print(f"  total energy mean = {total.mean():.2f} kJ/mol, relative drift = {drift:.2e}")
+    # The fluctuation is bounded and shrinks as dt^2. A drift is a long-time slope, which
+    # 2 ps is too short to resolve.
+    print(f"  total energy: mean = {total.mean():.2f}, rms fluctuation = {total.std():.2f} kJ/mol")
 
 
 if __name__ == "__main__":
