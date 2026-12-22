@@ -84,6 +84,9 @@ def test_builders_shapes(poly_a_params):
     assert nb.dsf is None and nb.r_cut_lj is None  # plain vacuum defaults
     nb_pairs = mdfs.to_nonbonded_set(sp, mdfs.all_pairs(sp.n_atoms))
     assert nb_pairs.pairs is not None  # explicit pair-list path
+    dsf = mdfs.DSFParams(alpha=0.5, r_cut=1.0)
+    nb_cut = mdfs.to_nonbonded_set(sp, k_e=1.0, r_cut_lj=0.9, dsf=dsf, shift_lj=False)
+    assert (nb_cut.k_e, nb_cut.r_cut_lj, nb_cut.dsf, nb_cut.shift_lj) == (1.0, 0.9, dsf, False)
 
 
 def test_system_params_from_pdb_roundtrip():

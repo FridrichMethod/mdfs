@@ -146,6 +146,8 @@ def test_exception_energy_matches_manual():
         float(energy.lj_12_6(jnp.array(1.0), jnp.array(0.3), jnp.array(r))) + ONE_4PI_EPS0 * 0.2 / r
     )
     assert float(energy.exception_energy(R, nb, disp)) == pytest.approx(expected, rel=1e-6)
+    lj_only = float(energy.exception_energy(R, nb._replace(k_e=0.0), disp))
+    assert lj_only == pytest.approx(expected - ONE_4PI_EPS0 * 0.2 / r, rel=1e-6)
 
 
 @pytest.mark.parametrize("pairs", [None, [[0, 1], [0, 2], [1, 2]]], ids=["dense", "pairs"])
@@ -235,6 +237,17 @@ def test_dsf_uses_nonbonded_coulomb_constant():
     no_coulomb = float(energy.nonbonded_energy(R, nb._replace(k_e=0.0), disp))
     no_charge = float(energy.nonbonded_energy(R, nb._replace(q=jnp.zeros(2)), disp))
     assert no_coulomb == pytest.approx(no_charge, rel=1e-9)
+
+
+def test_dsf_keeps_its_own_cutoff():
+    disp, _ = mdfs.free()
+    nb = _two_atom_cutoff_nb(0.5)
+    R = jnp.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.35]])
+    # Any LJ cutoff below 0.35 nm removes the LJ term only.
+    e = float(energy.nonbonded_energy(R, nb._replace(r_cut_lj=0.3), disp))
+    no_lj = nb._replace(lj_params=nb.lj_params._replace(eps_type=jnp.zeros(2)))
+    assert e == pytest.approx(float(energy.nonbonded_energy(R, no_lj, disp)), rel=1e-9)
+    assert abs(e) > 1.0
 
 
 def test_dihedral_grad_finite_at_exact_collinearity():

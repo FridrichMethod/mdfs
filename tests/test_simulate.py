@@ -43,6 +43,7 @@ def test_simulate_langevin_runs_with_key(poly_a_params):
     )
     state = mdfs.run(step, state, 5, key=jax.random.PRNGKey(0))
     assert jnp.all(jnp.isfinite(state.R))
+    assert float(state.t) == pytest.approx(5 * 0.0005)
 
 
 def test_run_callback_invoked(poly_a_params):

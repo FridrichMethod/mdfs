@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from mdfs.partition import all_pairs, neighbor_list
 from mdfs.space import free, periodic, wrap
@@ -47,6 +48,7 @@ def test_neighbor_list_rebuilds_after_half_skin_move():
     assert {tuple(p) for p in np.array(nbrs.pairs)} == {(0, 2)}  # neighbors through the box face
     nbrs = fns.update(R.at[1, 0].set(1.85), nbrs)  # 1-2 distance shrinks from 1.3 to 1.05 nm
     assert {tuple(p) for p in np.array(nbrs.pairs)} == {(0, 2), (1, 2)}
+    assert float(nbrs.ref_R[1, 0]) == pytest.approx(1.85)  # the new reference
 
 
 def test_neighbor_list_no_spurious_rebuild_on_pbc_wrap():

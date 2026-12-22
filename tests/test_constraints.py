@@ -40,7 +40,8 @@ def _toy_trimer():
     mass = np.array([12.0, 1.0, 1.0])
     d = 0.109
     R0 = d * jnp.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-0.28, 0.96, 0.0]])
-    cset = C.make_constraint_set(np.array([[0, 1], [0, 2]]), np.array([d, d]), mass, 3)
+    # Mixed atom order, so the sign of the LINCS coupling matters.
+    cset = C.make_constraint_set(np.array([[0, 1], [2, 0]]), np.array([d, d]), mass, 3)
     return mass, R0, cset
 
 
@@ -69,6 +70,9 @@ def test_remove_constrained_bonds(poly_a_params):
     pairs, _ = C.select_hbond_constraints(sp.bonds, sp.bond_r0, sp.masses)
     reduced = C.remove_constrained_bonds(bonded, pairs)
     assert reduced.bonds.shape[0] == bonded.bonds.shape[0] - pairs.shape[0]
+    heavy = (sp.masses[sp.bonds] > 2.5).all(axis=1)
+    assert np.array_equal(reduced.k_r, sp.bond_k[heavy])
+    assert np.array_equal(reduced.r0, sp.bond_r0[heavy])
 
 
 def test_hmr_constraints_need_pre_hmr_selection_masses(poly_a_params):

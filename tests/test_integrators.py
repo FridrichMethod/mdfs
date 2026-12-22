@@ -133,3 +133,5 @@ def test_baoab_friction_rate():
         state, key = step(state, key)
     corr = float(jnp.sum(state.V * V0) / jnp.sum(V0 * V0))
     assert corr == pytest.approx(np.exp(-gamma * dt * n_steps), abs=0.03)
+    # The noise must be independent along x, y and z.
+    assert np.allclose(np.corrcoef(np.asarray(state.V).T), np.eye(3), atol=0.06)
