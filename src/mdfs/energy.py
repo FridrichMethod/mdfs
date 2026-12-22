@@ -228,9 +228,9 @@ class NonbondedSet(NamedTuple):
     ``pairs=None`` (the default) uses the **dense** ``(N, N)`` formulation: forces
     (``jax.grad``) reduce over an axis instead of scattering onto atoms, which is
     far faster on GPU but uses O(N^2) memory -- ideal for up to a few thousand
-    atoms. Provide an explicit ``(Np, 2)`` pair list (e.g. from
-    :func:`mdfs.partition.neighbor_list`) to use the O(N) pair-list path for
-    larger systems.
+    atoms. An explicit ``(Np, 2)`` pair list selects the pair-list path, whose force
+    loop scales with the number of listed pairs; see
+    :func:`mdfs.partition.neighbor_list` for when a pruned list is valid.
 
     ``exc_qq``, ``exc_sigma`` and ``exc_eps`` are independent copies, so scale them
     together with ``q`` or ``lj_params``. A gradient with respect to ``q`` or
@@ -344,7 +344,8 @@ def nonbonded_energy(
     """LJ + Coulomb with exclusions and the exception term.
 
     Uses the dense ``(N, N)`` path when ``nb.pairs is None`` (default) and the
-    pair-list path otherwise. Both produce identical energies and forces.
+    pair-list path otherwise. Both give the same energies and forces when the pair
+    list holds every pair within the cutoffs.
     """
     if nb.pairs is None:
         return _nonbonded_dense(R, nb, displacement_fn, eps=eps)
