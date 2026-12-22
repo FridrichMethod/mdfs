@@ -53,6 +53,9 @@ and energy log:
 import jax
 import mdfs
 
+jax.config.update("jax_enable_x64", True)  # float64; JAX defaults to float32
+mdfs.configure_logging()  # show progress
+
 # PDB -> add hydrogens -> resolve ff19SB parameters via OpenMM
 sp, openmm_top = mdfs.system_params_from_pdb("assets/poly_A.pdb")
 
@@ -73,14 +76,23 @@ state, step = mdfs.simulate_langevin(
 
 traj = mdfs.TrajectoryRecorder(mdfs.mdtraj_topology_from_openmm(openmm_top))
 log = mdfs.EnergyLogger(energy_fn, sp.masses)
-mdfs.run(step, state, 2000, key=jax.random.PRNGKey(1),
+mdfs.run(step, state, 2000, key=jax.random.PRNGKey(1),  # use a new key for every run()
          report_interval=50, callback=mdfs.combine_callbacks(traj, log))
 
 traj.save("poly_A.xtc")
 log.save_csv("poly_A_energy.csv")
 ```
 
-A complete walkthrough is in `notebooks/md_simulation.ipynb`.
+The logged temperature first drops to about 160 K, because the minimized structure
+absorbs half of the kinetic energy. It takes about 2 ps to reach 300 K, longer than this
+1 ps run.
+
+A complete walkthrough is in `notebooks/md_simulation.ipynb`. It needs the `notebook`
+extra (Jupyter and Matplotlib):
+
+```bash
+uv pip install -p .venv/bin/python -e ".[notebook]"
+```
 
 ## Examples and benchmarks
 
