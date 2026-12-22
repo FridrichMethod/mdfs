@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import jax.numpy as jnp
 import numpy as np
 import openmm
 import pytest
@@ -129,3 +130,19 @@ def test_extract_ignores_cm_motion_remover():
     system = _toy_system()
     system.addForce(openmm.CMMotionRemover())
     assert _extract_toy(system).bonds.shape == (1, 2)
+
+
+def test_ion_pair_with_empty_bonded_forces():
+    """Force objects without terms still give a usable energy (here plain Coulomb)."""
+    system = _toy_system()
+    system.removeForce(0)
+    for force in (
+        openmm.HarmonicBondForce(),
+        openmm.HarmonicAngleForce(),
+        openmm.PeriodicTorsionForce(),
+    ):
+        system.addForce(force)
+    sp = _extract_toy(system)
+    disp, _ = mdfs.free()
+    energy_fn = mdfs.total_energy_fn(disp, mdfs.to_bonded_set(sp), mdfs.to_nonbonded_set(sp))
+    assert float(energy_fn(jnp.asarray(sp.positions))) == pytest.approx(-mdfs.ONE_4PI_EPS0 / 0.5)

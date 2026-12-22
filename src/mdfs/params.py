@@ -251,7 +251,7 @@ def _extract_bonds(
         r0.append(length.value_in_unit(unit.nanometer))
         k.append(kk.value_in_unit(unit.kilojoule_per_mole / unit.nanometer**2))
     return (
-        np.array(idx, dtype=np.int32),
+        np.array(idx, dtype=np.int32).reshape(-1, 2),
         np.array(k, dtype=np.float64),
         np.array(r0, dtype=np.float64),
     )
@@ -269,7 +269,7 @@ def _extract_angles(
         theta0.append(angle.value_in_unit(unit.radian))
         k.append(kk.value_in_unit(unit.kilojoule_per_mole / unit.radian**2))
     return (
-        np.array(idx, dtype=np.int32),
+        np.array(idx, dtype=np.int32).reshape(-1, 3),
         np.array(k, dtype=np.float64),
         np.array(theta0, dtype=np.float64),
     )
@@ -288,7 +288,7 @@ def _extract_torsions(
         phase.append(ph.value_in_unit(unit.radian))
         k.append(kk.value_in_unit(unit.kilojoule_per_mole))
     return (
-        np.array(idx, dtype=np.int32),
+        np.array(idx, dtype=np.int32).reshape(-1, 4),
         np.array(period, dtype=np.float64),
         np.array(phase, dtype=np.float64),
         np.array(k, dtype=np.float64),
