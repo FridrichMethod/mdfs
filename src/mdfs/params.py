@@ -136,7 +136,7 @@ def prepare_topology(
 
 
 def _validate_system(system: System, masses: np.ndarray) -> None:
-    """Raise ``ValueError`` if mdfs would silently lose or mishandle part of ``system``."""
+    """Raise ``ValueError`` if mdfs would lose terms or mishandle particles of ``system``."""
     if n_constraints := system.getNumConstraints():
         raise ValueError(
             f"The OpenMM System has {n_constraints} constraints; the bonds and angles they "
@@ -170,6 +170,9 @@ def extract_system_params(
     positions: unit.Quantity,
 ) -> SystemParams:
     """Read fully-resolved per-instance parameters from an OpenMM ``System``.
+
+    The cutoff method of its ``NonbondedForce`` (e.g. PME) is not read; choose cutoffs
+    with :func:`to_nonbonded_set` instead.
 
     Raises:
         ValueError: If ``system`` has constraints, an unsupported force class, several
