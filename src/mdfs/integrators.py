@@ -206,6 +206,11 @@ def maxwell_boltzmann_velocities(
     sample carries ~kT in each of the K constraint directions and the initial
     temperature (reported with ``3N - K`` dof) is overstated.
 
+    The sample keeps a small net momentum, consistent with ``3N`` degrees of freedom.
+    In a long NVE run it carries the molecule far from the origin, where float32
+    coordinates are coarse; remove it first with ``V -= (m * V).sum(0) / m.sum()``,
+    ``m`` being the ``(N, 1)`` masses, and count 3 fewer degrees of freedom.
+
     Raises:
         ValueError: if ``constraints`` is given without ``positions``.
     """

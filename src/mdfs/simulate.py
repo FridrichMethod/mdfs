@@ -141,7 +141,12 @@ def run(
 
     For NVE leave ``key=None`` (``step_fn(state) -> state``); for Langevin pass a
     PRNG ``key`` (``step_fn(state, key) -> (state, key)``). When ``report_interval``
-    and ``callback`` are set, the callback is invoked as ``callback(step, state)``.
+    and ``callback`` are set, the callback is invoked as ``callback(step, state)``;
+    ``step`` counts from 1 in every call.
+
+    The advanced key is not returned, so split off a new ``key`` for each call
+    (``key, sub = jax.random.split(key)``). Reusing one replays the same noise, and
+    the sampled temperature is then wrong.
     """
     for step in range(n_steps):
         if key is None:

@@ -7,8 +7,9 @@ it has no convergence loop (a fixed-order matrix power expansion plus two length
 corrections), so it is JIT-friendly.
 
 This is a dense ``K x K`` implementation, appropriate for the small/medium systems
-mdfs targets. The constraint solve is part of the integrator and is not
-differentiated, so it does not affect the autodiff forces.
+mdfs targets. The constraint solve is part of the integrator, not of the energy, so
+it does not affect the forces from ``jax.grad(E)``. Differentiating a whole
+trajectory does go through it.
 """
 
 from __future__ import annotations
@@ -217,8 +218,7 @@ def apply_position_constraint(
     for _ in range(2):
         bond = r[a] - r[b]
         l2 = jnp.sum(bond * bond, axis=1)
-        # Floor the radicand (a squared length) just above zero; the solve is not
-        # differentiated, so a bare eps rather than eps**2 is fine here.
+        # Floor the radicand (a squared length) just above zero to keep the root finite.
         p = jnp.sqrt(jnp.maximum(2.0 * cset.lengths**2 - l2, eps))
         proj2 = cset.lengths - p
         lam2 = cset.sdiag * _solve(a_mat, cset.sdiag * proj2, cset.order)
