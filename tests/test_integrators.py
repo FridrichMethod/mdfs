@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from mdfs.constants import BOLTZMANN_KJ_PER_MOL_K
+from mdfs.energy import bond_energy
 from mdfs.integrators import (
     LangevinParams,
     State,
@@ -69,6 +70,32 @@ def test_nve_energy_conservation():
     energies = np.array(energies)
     rel_drift = (energies.max() - energies.min()) / abs(energies.mean())
     assert rel_drift < 1e-3
+
+
+def test_gradient_through_trajectory_matches_finite_difference():
+    # Reverse-mode AD through 20 velocity-Verlet steps of a stretched diatomic.
+    _, shift = free()
+    mass = jnp.array([12.0, 1.0])
+    bonds, r0 = jnp.array([[0, 1]]), jnp.array([0.109])
+
+    @jax.jit
+    def final_bond_length(k_r, R0):
+        step = velocity_verlet(lambda R: bond_energy(R, bonds, k_r, r0), shift, 0.0005, mass)
+        state = State(R0, jnp.zeros((2, 3)), jnp.zeros(3), jnp.asarray(0.0))
+        state, _ = jax.lax.scan(lambda s, _: (step(s), None), state, None, length=20)
+        return jnp.linalg.norm(state.R[1] - state.R[0])
+
+    k_r = 2.8e5
+    R0 = jnp.array([[0.0, 0.0, 0.0], [0.08, 0.06, 0.07]])
+    grad_k, grad_R0 = jax.grad(final_bond_length, argnums=(0, 1))(k_r, R0)
+
+    h = 1.0
+    fd_k = (final_bond_length(k_r + h, R0) - final_bond_length(k_r - h, R0)) / (2 * h)
+    assert float(grad_k) == pytest.approx(float(fd_k), rel=1e-5)
+    # One random direction exercises all six components of the R0 gradient.
+    dR = 1e-6 * jax.random.normal(jax.random.PRNGKey(0), R0.shape)
+    fd_R0 = (final_bond_length(k_r, R0 + dR) - final_bond_length(k_r, R0 - dR)) / 2
+    assert float(jnp.vdot(grad_R0, dR)) == pytest.approx(float(fd_R0), rel=1e-5)
 
 
 def test_baoab_equipartition():
