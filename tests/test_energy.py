@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -40,6 +42,17 @@ def test_dihedral_phi_known():
     R = jnp.array(_TRANS)
     phi = float(energy.dihedral_phi(R, jnp.array([[0, 1, 2, 3]]))[0])
     assert abs(abs(phi) - np.pi) < 1e-6
+
+
+def test_dihedral_sign_follows_iupac():
+    # Looking along j -> k, the far bond is a quarter turn clockwise -> phi = +pi/2.
+    R = jnp.array([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 1.0]])
+    dih = jnp.array([[0, 1, 2, 3]])
+    assert float(energy.dihedral_phi(R, dih)[0]) == pytest.approx(np.pi / 2, rel=1e-9)
+    # Only a phase other than 0 or pi makes the torsion energy depend on that sign.
+    n, k, phase = jnp.array([1.0]), jnp.array([2.0]), jnp.array([np.pi / 3])
+    expected = 2.0 * (1.0 + math.cos(np.pi / 2 - np.pi / 3))
+    assert float(energy.torsion_energy(R, dih, n, k, phase)) == pytest.approx(expected, rel=1e-9)
 
 
 def test_torsion_energy_analytic():

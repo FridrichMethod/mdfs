@@ -71,7 +71,7 @@ def angle_energy(
 
 
 def dihedral_phi(R: jax.Array, dihedrals: jax.Array, eps: float = _EPS) -> jax.Array:
-    """Signed dihedral angle phi for each ``(i, j, k, l)`` (Blondel-Karplus form).
+    """Dihedral angle phi (IUPAC sign) for each ``(i, j, k, l)`` (Blondel-Karplus form).
 
     Uses unnormalized plane normals (``x`` and ``y`` carry the same scale, so the
     ratio gives phi) with a guard so that at exact collinearity -- where a normal
@@ -85,7 +85,7 @@ def dihedral_phi(R: jax.Array, dihedrals: jax.Array, eps: float = _EPS) -> jax.A
     n1 = jnp.cross(b1, b2)
     n2 = jnp.cross(b2, b3)
     b2_hat = b2 / _safe_norm(b2, axis=1, keepdims=True, eps=eps)
-    m1 = jnp.cross(n1, b2_hat)
+    m1 = jnp.cross(b2_hat, n1)
     x = jnp.sum(n1 * n2, axis=1)
     y = jnp.sum(m1 * n2, axis=1)
     x = x + jnp.where(x * x + y * y < eps * eps, eps, 0.0)  # avoid atan2(0, 0)
