@@ -2,9 +2,10 @@
 
 HMR moves mass from heavy atoms onto the hydrogens bonded to them. This slows the
 fastest motions (X-H stretches) so a larger integration timestep is stable
-(~2 fs instead of ~0.5 fs without constraints), giving a few-fold speedup. Total
-mass is conserved, so thermodynamic/equilibrium properties are unaffected; only
-the (unphysical) high-frequency H dynamics change.
+(~2 fs instead of ~0.5 fs without constraints), giving a few-fold speedup.
+Classical configurational averages do not depend on the masses, so (without rigid
+constraints) equilibrium structure is unaffected; kinetic properties do change.
+Conserving total mass keeps the overall translational motion the same.
 """
 
 from __future__ import annotations
