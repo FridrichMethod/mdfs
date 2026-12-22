@@ -1,4 +1,4 @@
-"""Energy minimization of poly_A: steepest descent vs. BFGS.
+"""Energy minimization of poly_A: steepest descent vs. L-BFGS.
 
 Demonstrates both minimizers on the freshly-protonated structure before dynamics.
 
@@ -26,12 +26,12 @@ def main() -> None:
     R0 = jnp.asarray(sp.positions)
 
     sd = mdfs.steepest_descent(energy_fn, R0, n_steps=500)
-    bfgs = mdfs.minimize_energy(energy_fn, R0, max_iter=500)
+    lbfgs = mdfs.minimize_energy(energy_fn, R0)
 
     print(f"initial energy:        {float(energy_fn(R0)):10.2f} kJ/mol")
     print(f"steepest descent:      {sd.energy:10.2f} kJ/mol  ({sd.n_steps} steps)")
     print(
-        f"BFGS:                  {bfgs.energy:10.2f} kJ/mol  ({bfgs.n_steps} iters, converged={bfgs.converged})"
+        f"L-BFGS:                {lbfgs.energy:10.2f} kJ/mol  ({lbfgs.n_steps} iters, converged={lbfgs.converged})"
     )
 
 
