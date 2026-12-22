@@ -64,6 +64,14 @@ def test_minimize_energy_reports_unconverged(caplog):
     assert "did not converge" in caplog.text
 
 
+def test_minimize_energy_unconverged_while_forces_are_large(caplog):
+    # A huge energy, as with overlapping atoms, hides real progress from L-BFGS-B's own
+    # stopping test, which is relative to the energy.
+    res = minimize_energy(lambda R: 1e13 + 1e3 * jnp.sum(R**2), jnp.array([[5.0, 0.0, 0.0]]))
+    assert not res.converged
+    assert "did not converge" in caplog.text
+
+
 def test_minimize_relaxes_poly_a(poly_a_params):
     energy_fn = _poly_a_energy_fn(poly_a_params)
     res = minimize_energy(energy_fn, jnp.asarray(poly_a_params.positions))

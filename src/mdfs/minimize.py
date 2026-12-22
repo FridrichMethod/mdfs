@@ -22,6 +22,10 @@ from mdfs.types import EnergyFn
 
 logger = logging.getLogger(__name__)
 
+# Per-atom force (kJ/mol/nm) that no relaxed structure keeps: float32 round-off leaves up
+# to about 25 on poly_A, unresolved overlaps leave 1e5 or more.
+_LBFGS_FORCE_TOL = 100.0
+
 
 @dataclass(frozen=True)
 class MinimizationResult:
@@ -88,6 +92,12 @@ def minimize_energy(
     The optimizer runs in Python on the flattened float64 coordinates and calls the
     jitted energy and gradient, which keep the dtype of ``R0``. It stops at convergence,
     so ``max_iter`` is only an upper bound (poly_A takes about 2000 iterations).
+
+    The optimizer stops once the energy changes by a negligible fraction. Overlapping atoms
+    make the energy so large that this can happen far from a minimum, so ``converged`` also
+    requires all per-atom forces to be below 100 kJ/mol/nm; if they are not, run
+    :func:`steepest_descent` first. In float32, round-off can end the search just short of
+    the minimum, sometimes reported as not converged; use float64 for a tight minimum.
     """
     shape, dtype = R0.shape, jnp.result_type(R0)
     e0 = float(energy_fn(R0))
@@ -104,10 +114,14 @@ def minimize_energy(
         method="L-BFGS-B",
         options={"maxiter": max_iter},
     )
-    converged = bool(res.success)
+    max_force = float(np.linalg.norm(res.jac.reshape(shape), axis=1).max())
+    converged = bool(res.success) and max_force < _LBFGS_FORCE_TOL
     if not converged:
         logger.warning(
-            "L-BFGS minimization did not converge (%s); returning the last iterate.", res.message
+            "L-BFGS minimization did not converge (%s; largest force %.3g kJ/mol/nm); "
+            "returning the last iterate.",
+            res.message,
+            max_force,
         )
     return MinimizationResult(
         positions=jnp.asarray(res.x.reshape(shape), dtype=dtype),
