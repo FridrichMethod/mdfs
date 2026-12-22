@@ -6,10 +6,8 @@ initial :class:`~mdfs.integrators.State` and a JIT-compiled stepper.
 
 Nonbonded forces default to the dense ``(N, N)`` path (``NonbondedSet.pairs is
 None``), which suits the small systems mdfs targets. A pair list can be passed
-instead, but it is fixed when the stepper is built and :func:`run` never updates
-it. It is valid only until some atom has moved half the skin; after that, call
-``NeighborListFns.update`` and build a new stepper (which recompiles), otherwise
-new neighbors do not interact.
+instead, but it is fixed when the stepper is built and :func:`run` never updates it;
+see :func:`mdfs.partition.neighbor_list` for how long it stays valid.
 """
 
 from __future__ import annotations
@@ -51,17 +49,19 @@ def _check_cutoffs(box: jax.Array, nonbonded: NonbondedSet) -> None:
     """Check that pair forces vanish by ``min(box) / 2``, where the nearest image changes."""
     dsf = nonbonded.dsf
     cutoffs = {"r_cut_lj": nonbonded.r_cut_lj, "dsf.r_cut": None if dsf is None else dsf.r_cut}
+    missing = [name for name, r_cut in cutoffs.items() if r_cut is None]
+    if missing:
+        logger.warning(
+            "Periodic box without %s: LJ or Coulomb forces without a cutoff jump at half the box "
+            "length, so they must be zero or the system smaller than that.",
+            " and ".join(missing),
+        )
     for name, r_cut in cutoffs.items():
-        if r_cut is None:
-            logger.warning(
-                "Periodic box without %s: pair forces jump at half the box length, so this is "
-                "only valid for a system smaller than that.",
-                name,
-            )
-        elif isinstance(box, jax.core.Tracer) or isinstance(r_cut, jax.core.Tracer):
-            continue  # no concrete value while differentiating with respect to box or r_cut
+        # box or r_cut has no concrete value while differentiating with respect to it.
+        if r_cut is None or isinstance(box, jax.core.Tracer) or isinstance(r_cut, jax.core.Tracer):
+            continue
         # The tolerance admits r_cut == min(box) / 2 with a box rounded to float32.
-        elif float(r_cut) > 0.5 * float(np.asarray(box).min()) * (1 + 1e-6):
+        if float(r_cut) > 0.5 * float(np.asarray(box).min()) * (1 + 1e-6):
             raise ValueError(f"{name}={r_cut} nm exceeds half the shortest box length of {box} nm.")
 
 
@@ -71,6 +71,9 @@ def make_energy_fn(
     nonbonded: NonbondedSet,
 ) -> tuple[Callable[[jax.Array], jax.Array], ShiftFn, jax.Array]:
     """Return ``(energy_fn(R), shift_fn, sim_box)`` for the given parameters/box.
+
+    Each call compiles a new ``energy_fn``. To rebuild it with changing parameters, e.g.
+    while fitting them, put ``jax.jit`` around the whole loss function.
 
     Raises:
         ValueError: If a cutoff exceeds half the shortest box length, where the

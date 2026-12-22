@@ -324,7 +324,7 @@ def _nonbonded_dense(
 def _nonbonded_pairs(
     R: jax.Array, nb: NonbondedSet, displacement_fn: DisplacementFn, eps: float = _EPS
 ) -> jax.Array:
-    """Pair-list ``(Np, 2)`` LJ + Coulomb (O(N) with a neighbor list; grad scatters)."""
+    """Pair-list ``(Np, 2)`` LJ + Coulomb (cost scales with the listed pairs; grad scatters)."""
     assert nb.pairs is not None
     i, j = nb.pairs[:, 0], nb.pairs[:, 1]
     r = _safe_norm(displacement_fn(R[i], R[j]), axis=1, eps=eps)

@@ -404,13 +404,8 @@ def to_nonbonded_set(
     to use the pair-list path for large, dilute systems. Defaults give the plain,
     no-cutoff vacuum form that matches OpenMM ``NoCutoff``.
 
-    A pruned neighbor list is valid only
-
-    - with both ``r_cut_lj`` and ``dsf`` set, and neither cutoff larger than the ``r_cut``
-      given to :func:`mdfs.partition.neighbor_list`; otherwise interactions are silently
-      truncated at the list radius;
-    - until some atom has moved ``skin / 2``. A stepper keeps the pairs it was built with,
-      so after that call ``update`` and build a new set and stepper (which recompiles).
+    A pruned neighbor list needs both ``r_cut_lj`` and ``dsf`` and goes stale as atoms
+    move; see :func:`mdfs.partition.neighbor_list`.
     """
     return NonbondedSet(
         pairs=None if pairs is None else jnp.asarray(pairs),
