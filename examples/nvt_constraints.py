@@ -1,8 +1,8 @@
 """NVT MD of poly_A with LINCS H-bond constraints, dt = 2 fs.
 
 Constraining the X-H bonds removes the fastest vibrations so a 2 fs timestep is
-stable (the standard constrained-MD timestep; ~4x faster than unconstrained 0.5 fs).
-Combine with hydrogen mass repartitioning for dt = 4 fs (better suited to NVT).
+stable (the standard constrained-MD timestep, 4x the unconstrained 0.5 fs).
+Combine with hydrogen mass repartitioning for dt = 4 fs.
 Demonstrates: LINCS constraints, constrained BAOAB, reduced dof for temperature.
 
 Run:

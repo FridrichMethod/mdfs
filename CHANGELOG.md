@@ -58,7 +58,7 @@ All notable changes to this project are documented here. The format is based on
   box is given without cutoffs.
 - `make_energy_fn` returns a jitted energy function, so `EnergyLogger` reports are much
   cheaper, especially on GPU.
-- The examples and the notebook minimize to convergence. `examples/nve_vacuum.py` reports
+- The examples that minimize, and the notebook, now run to convergence. `examples/nve_vacuum.py` reports
   the rms energy fluctuation instead of a relative drift, and `examples/nvt_periodic.py`
   uses a DSF `alpha` of 0.5 /nm instead of 2.0, which overdamped the electrostatics of an
   isolated peptide.
@@ -66,6 +66,7 @@ All notable changes to this project are documented here. The format is based on
   improves nonbonded agreement with OpenMM from about 1e-8 to 3e-12 relative.
 - The CMAP warning says that the omitted term is part of the backbone phi/psi potential
   and points to `ffxml="amber14/protein.ff14SB.xml"`, which mdfs covers fully.
+- Tests run on CPU by default; set `JAX_PLATFORMS=cuda` to use the GPU.
 - Documentation: when a neighbor list is valid and what it costs, why the reported
   temperature reads low at large timesteps, float32 versus float64, and why HMR leaves
   equilibrium structure unchanged.
@@ -78,17 +79,6 @@ All notable changes to this project are documented here. The format is based on
   `to_nonbonded_set(r_cut_lj=..., dsf=...)` instead.
 - **Breaking:** the `DSFParams.k_e` field. Set `k_e` on `NonbondedSet` or
   `to_nonbonded_set` instead.
-
-### Tests
-
-- New checks of BAOAB position sampling and friction rate, bond lengths, along-bond
-  velocities, and energy in both constrained steppers, per-atom-mass velocity sampling,
-  and gradients through a short trajectory.
-- New checks of DSF against the Fennell-Gezelter formula, the minimum image in the energy
-  and the drivers, molecules crossing a box face, neighbor-list rebuilds, and ff14SB
-  against the complete OpenMM system. The OpenMM comparison tolerances are tighter.
-- The HMR stability test no longer depends on where the energy is sampled.
-- Tests run on CPU by default; set `JAX_PLATFORMS=cuda` to use the GPU.
 
 ## [0.1.1] - 2026-06-22
 

@@ -37,7 +37,7 @@ it a *scatter*, which is far slower on GPU (see "Why the dense path" below).
 The two LINCS rows were measured with one length correction per projection. The solver
 applies two, which makes a constrained step about 7% slower on the GPU.
 
-Dense vs pair-list speedup: **3.4x at 103 atoms, 55x at 515, ~2,600x at 2,060**. The
+Dense vs pair-list speedup: **3.4x at 103 atoms, 55x at 515, ~2,900x at 2,060**. The
 pair list here holds all N(N-1)/2 pairs. `benchmark.py` runs it only up to 1,030 atoms,
 because at 2,060 atoms a single step takes about half a second.
 
