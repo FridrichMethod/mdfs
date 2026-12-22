@@ -13,8 +13,10 @@ per-instance parameters off the resulting :class:`openmm.System` forces:
   exception list (1-2/1-3 exclusions and scaled 1-4 interactions)
 
 OpenMM resolves atom typing, wildcard torsion matching, and 1-4 scaling for us.
-``CMAPTorsionForce`` (ff19SB's backbone correction) is intentionally **not**
-extracted -- see the project README for this documented limitation.
+``CMAPTorsionForce`` is intentionally **not** extracted. In ff19SB it is the backbone
+phi/psi torsion potential of the non-terminal residues (their cosine terms are zero),
+so default runs do not reproduce ff19SB's backbone conformational preferences.
+``ffxml="amber14/protein.ff14SB.xml"`` (ships with OpenMM) is fully covered.
 
 Everything is returned in mdfs units (nm, ps, amu, kJ/mol, e); see
 :mod:`mdfs.constants`.
@@ -44,6 +46,14 @@ from mdfs.paths import DEFAULT_FFXML
 from mdfs.types import StrPath
 
 logger = logging.getLogger(__name__)
+
+# The OpenMM force classes whose terms are read into :class:`SystemParams`.
+_EXTRACTED_FORCES = (
+    "HarmonicBondForce",
+    "HarmonicAngleForce",
+    "PeriodicTorsionForce",
+    "NonbondedForce",
+)
 
 
 @dataclass(frozen=True)
@@ -125,12 +135,49 @@ def prepare_topology(
     return modeller.topology, modeller.positions, forcefield
 
 
+def _validate_system(system: System, masses: np.ndarray) -> None:
+    """Raise ``ValueError`` if mdfs would lose terms or mishandle particles of ``system``."""
+    if n_constraints := system.getNumConstraints():
+        raise ValueError(
+            f"The OpenMM System has {n_constraints} constraints; the bonds and angles they "
+            "replace would be lost. Rebuild it with createSystem(..., constraints=None, "
+            "rigidWater=False), and use mdfs.setup_hbond_constraints to constrain X-H bonds."
+        )
+    names = [force.__class__.__name__ for force in system.getForces()]
+    # CMMotionRemover has no energy; CMAPTorsionForce is reported by the caller.
+    accepted = {*_EXTRACTED_FORCES, "CMAPTorsionForce", "CMMotionRemover"}
+    if unsupported := sorted(set(names) - accepted):
+        raise ValueError(
+            f"Unsupported OpenMM forces: {', '.join(unsupported)}. mdfs reads only "
+            f"{', '.join(_EXTRACTED_FORCES)}; remove the others or use a force field without them."
+        )
+    if duplicates := [name for name in _EXTRACTED_FORCES if names.count(name) > 1]:
+        raise ValueError(
+            f"The OpenMM System has more than one {', '.join(duplicates)}; mdfs reads one force "
+            "of each class, so merge their terms into a single force."
+        )
+    if n_massless := np.count_nonzero(masses <= 0.0):
+        raise ValueError(
+            f"The OpenMM System has {n_massless} particles without a positive mass; mdfs supports "
+            "neither virtual sites (e.g. four-site water) nor massless (frozen) atoms. Use a "
+            "model without virtual sites and give every atom its mass."
+        )
+
+
 def extract_system_params(
     system: System,
     topology: Topology,
     positions: unit.Quantity,
 ) -> SystemParams:
-    """Read fully-resolved per-instance parameters from an OpenMM ``System``."""
+    """Read fully-resolved per-instance parameters from an OpenMM ``System``.
+
+    The cutoff method of its ``NonbondedForce`` (e.g. PME) is not read; choose cutoffs
+    with :func:`to_nonbonded_set` instead.
+
+    Raises:
+        ValueError: If ``system`` has constraints, an unsupported force class, several
+            forces of one class, or particles without mass, none of which mdfs can represent.
+    """
     n = system.getNumParticles()
 
     pos = np.array(positions.value_in_unit(unit.nanometer), dtype=np.float64)
@@ -138,6 +185,7 @@ def extract_system_params(
         [system.getParticleMass(i).value_in_unit(unit.dalton) for i in range(n)],
         dtype=np.float64,
     )
+    _validate_system(system, masses)
 
     box_lengths: np.ndarray | None = None
     box_vecs = topology.getPeriodicBoxVectors()
@@ -155,8 +203,9 @@ def extract_system_params(
     forces = {f.__class__.__name__: f for f in system.getForces()}
     if "CMAPTorsionForce" in forces:
         logger.warning(
-            "CMAPTorsionForce present in the OpenMM system but not extracted; "
-            "mdfs energetics omit the ff19SB backbone CMAP correction (documented limitation)."
+            "CMAPTorsionForce is present in the OpenMM System but not extracted; mdfs energies and "
+            "forces omit this part of the backbone phi/psi potential. For a protein force field "
+            'that mdfs covers fully, use ffxml="amber14/protein.ff14SB.xml" (ships with OpenMM).'
         )
 
     bonds, bond_k, bond_r0 = _extract_bonds(forces.get("HarmonicBondForce"))
@@ -208,7 +257,7 @@ def _extract_bonds(
         r0.append(length.value_in_unit(unit.nanometer))
         k.append(kk.value_in_unit(unit.kilojoule_per_mole / unit.nanometer**2))
     return (
-        np.array(idx, dtype=np.int32),
+        np.array(idx, dtype=np.int32).reshape(-1, 2),
         np.array(k, dtype=np.float64),
         np.array(r0, dtype=np.float64),
     )
@@ -226,7 +275,7 @@ def _extract_angles(
         theta0.append(angle.value_in_unit(unit.radian))
         k.append(kk.value_in_unit(unit.kilojoule_per_mole / unit.radian**2))
     return (
-        np.array(idx, dtype=np.int32),
+        np.array(idx, dtype=np.int32).reshape(-1, 3),
         np.array(k, dtype=np.float64),
         np.array(theta0, dtype=np.float64),
     )
@@ -245,7 +294,7 @@ def _extract_torsions(
         phase.append(ph.value_in_unit(unit.radian))
         k.append(kk.value_in_unit(unit.kilojoule_per_mole))
     return (
-        np.array(idx, dtype=np.int32),
+        np.array(idx, dtype=np.int32).reshape(-1, 4),
         np.array(period, dtype=np.float64),
         np.array(phase, dtype=np.float64),
         np.array(k, dtype=np.float64),
@@ -301,23 +350,24 @@ def system_params_from_pdb(
     *,
     add_hydrogens: bool = True,
     ph: float = 7.0,
-    nonbonded_method: type = NoCutoff,
-    constraints: object | None = None,
-    remove_cm_motion: bool = False,
 ) -> tuple[SystemParams, Topology]:
     """Convenience: PDB -> (optional addH) -> ``createSystem`` -> :class:`SystemParams`.
 
     Returns the extracted parameters and the (protonated) OpenMM ``Topology`` for
-    downstream trajectory writing. Defaults build a vacuum, unconstrained system.
+    downstream trajectory writing. The system is built without cutoffs or constraints
+    (water is flexible); choose those in mdfs instead, with :func:`to_nonbonded_set` and
+    :func:`mdfs.constraints.setup_hbond_constraints`.
     """
     topology, positions, forcefield = prepare_topology(
         pdb_path, ffxml, add_hydrogens=add_hydrogens, ph=ph
     )
+    # OpenMM drops the bonds and angles it constrains, and water is rigid by default.
     system = forcefield.createSystem(
         topology,
-        nonbondedMethod=nonbonded_method,
-        constraints=constraints,
-        removeCMMotion=remove_cm_motion,
+        nonbondedMethod=NoCutoff,
+        constraints=None,
+        rigidWater=False,
+        removeCMMotion=False,
     )
     return extract_system_params(system, topology, positions), topology
 
@@ -351,8 +401,16 @@ def to_nonbonded_set(
 
     With ``pairs=None`` (default) the fast dense ``(N, N)`` path is used. Pass an
     explicit pair list (e.g. :func:`mdfs.partition.all_pairs` or a neighbor list)
-    to use the O(N) pair-list path for large systems. Defaults give the plain,
+    to use the pair-list path for large, dilute systems. Defaults give the plain,
     no-cutoff vacuum form that matches OpenMM ``NoCutoff``.
+
+    A pruned neighbor list is valid only
+
+    - with both ``r_cut_lj`` and ``dsf`` set, and neither cutoff larger than the ``r_cut``
+      given to :func:`mdfs.partition.neighbor_list`; otherwise interactions are silently
+      truncated at the list radius;
+    - until some atom has moved ``skin / 2``. A stepper keeps the pairs it was built with,
+      so after that call ``update`` and build a new set and stepper (which recompiles).
     """
     return NonbondedSet(
         pairs=None if pairs is None else jnp.asarray(pairs),
