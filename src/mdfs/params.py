@@ -398,8 +398,16 @@ def to_nonbonded_set(
 
     With ``pairs=None`` (default) the fast dense ``(N, N)`` path is used. Pass an
     explicit pair list (e.g. :func:`mdfs.partition.all_pairs` or a neighbor list)
-    to use the O(N) pair-list path for large systems. Defaults give the plain,
+    to use the pair-list path for large, dilute systems. Defaults give the plain,
     no-cutoff vacuum form that matches OpenMM ``NoCutoff``.
+
+    A pruned neighbor list is valid only
+
+    - with both ``r_cut_lj`` and ``dsf`` set, and neither cutoff larger than the ``r_cut``
+      given to :func:`mdfs.partition.neighbor_list`; otherwise interactions are silently
+      truncated at the list radius;
+    - until some atom has moved ``skin / 2``. A stepper keeps the pairs it was built with,
+      so after that call ``update`` and build a new set and stepper (which recompiles).
     """
     return NonbondedSet(
         pairs=None if pairs is None else jnp.asarray(pairs),
