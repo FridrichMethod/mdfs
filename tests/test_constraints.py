@@ -241,10 +241,12 @@ def test_constrained_stepper_accepts_every_mass_form():
     equal = C.make_constraint_set(cset.pairs, cset.lengths, np.full(3, 2.0), 3)
     _make_stepper("verlet", jnp.sum, 0.002, 2.0, equal)
 
-    # A traced mass has no value to compare, and differentiating through it must keep working.
-    def final_x(m):
+    # Traced values cannot be compared, but tracing through the setup must keep working:
+    # grad traces the mass, and jit traces the arrays of a set built inside it.
+    def final_x(m, cset):
         step = _make_stepper("verlet", lambda R: jnp.sum(R[:, 0]), 0.002, m, cset)
         state, _ = step(mdfs.State(R0, jnp.zeros((3, 3)), jnp.zeros(3), 0.0), None)
         return jnp.sum(state.R[:, 0])
 
-    assert jnp.all(jnp.isfinite(jax.grad(final_x)(jnp.asarray(mass))))
+    assert jnp.all(jnp.isfinite(jax.grad(final_x)(jnp.asarray(mass), cset)))
+    assert jnp.isfinite(jax.jit(lambda: final_x(mass, _toy_trimer()[2]))())

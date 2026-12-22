@@ -69,7 +69,8 @@ def _check_constraint_masses(mass: jax.Array | float, constraints: ConstraintSet
 
     A mismatch breaks momentum and energy conservation while bond lengths still look right.
     """
-    if isinstance(mass, jax.core.Tracer):
+    inputs = (mass, constraints.pairs, constraints.w_a, constraints.w_b)
+    if any(isinstance(x, jax.core.Tracer) for x in inputs):
         return  # no concrete values to compare, e.g. when differentiating through mass
     pairs = np.asarray(constraints.pairs)
     m = np.asarray(mass, dtype=np.float64)
