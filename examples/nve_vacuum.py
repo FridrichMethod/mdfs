@@ -27,7 +27,7 @@ def main() -> None:
     energy_fn, _, _ = mdfs.make_energy_fn(None, bonded, nonbonded)
 
     mass = jnp.asarray(sp.masses)
-    R0 = mdfs.minimize_energy(energy_fn, jnp.asarray(sp.positions), max_iter=300).positions
+    R0 = mdfs.minimize_energy(energy_fn, jnp.asarray(sp.positions)).positions
     V0 = mdfs.maxwell_boltzmann_velocities(jax.random.PRNGKey(0), mass, 300.0, sp.n_atoms)
 
     state, step = mdfs.simulate_nve(R0, V0, None, bonded, nonbonded, dt=0.0005, mass=mass)

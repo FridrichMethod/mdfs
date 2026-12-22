@@ -32,7 +32,7 @@ def main() -> None:
     # would be a huge correction).
     bonded_full = mdfs.to_bonded_set(sp)
     full_energy_fn, _, _ = mdfs.make_energy_fn(None, bonded_full, nonbonded)
-    R0 = mdfs.minimize_energy(full_energy_fn, jnp.asarray(sp.positions), max_iter=500).positions
+    R0 = mdfs.minimize_energy(full_energy_fn, jnp.asarray(sp.positions)).positions
 
     # Build H-bond constraints, drop those bonds from the harmonic term, and project
     # the relaxed structure onto the constraint manifold (a tiny correction).

@@ -9,7 +9,7 @@ root with the project's `.venv`:
 
 | Example | Ensemble | PBC | Nonbonded | Shows |
 | --- | --- | --- | --- | --- |
-| [`minimize.py`](minimize.py) | — | — | plain | steepest-descent vs BFGS minimization |
+| [`minimize.py`](minimize.py) | n/a | n/a | plain | steepest-descent vs L-BFGS minimization |
 | [`nve_vacuum.py`](nve_vacuum.py) | NVE | no | plain LJ+Coulomb, all-pairs | velocity-Verlet; energy conservation |
 | [`nvt_vacuum.py`](nvt_vacuum.py) | NVT | no | plain LJ+Coulomb, all-pairs | Langevin BAOAB; reporters (XTC + energy CSV) |
 | [`nvt_periodic.py`](nvt_periodic.py) | NVT | yes | DSF + LJ cutoff, MIC | periodic box, damped-shifted-force electrostatics |
