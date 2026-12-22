@@ -3,8 +3,8 @@
 Constraining the fast X-H bond stretches lets the integrator take a larger
 timestep (~2 fs; ~4 fs combined with hydrogen mass repartitioning). LINCS resets
 the bonds after an unconstrained move by projecting onto the constraint manifold;
-it is non-iterative (a fixed-order matrix power expansion plus one length
-correction), so it is JIT-friendly.
+it has no convergence loop (a fixed-order matrix power expansion plus two length
+corrections), so it is JIT-friendly.
 
 This is a dense ``K x K`` implementation, appropriate for the small/medium systems
 mdfs targets. The constraint solve is part of the integrator and is not
@@ -200,7 +200,8 @@ def apply_position_constraint(
     """Project unconstrained positions ``r_unc`` onto the constraint manifold.
 
     Directions are taken at the reference (start-of-step) positions ``r_ref``.
-    Runs the LINCS length expansion plus one length-correction pass.
+    Runs the LINCS length expansion plus two length-correction passes. One pass is
+    enough at 2 fs; the second keeps a 4 fs (HMR) NVE run from heating steadily.
     """
     u = _unit_bonds(r_ref, cset, eps=eps)
     a_mat = _coupling_matrix(u, cset)
@@ -211,15 +212,18 @@ def apply_position_constraint(
     lam = cset.sdiag * _solve(a_mat, cset.sdiag * proj, cset.order)
     r = _apply_multipliers(r_unc, u, lam, cset)
 
-    # Step 2: length correction p_k = sqrt(2 d^2 - l^2) for the rotational error.
-    bond = r[a] - r[b]
-    l2 = jnp.sum(bond * bond, axis=1)
-    # Floor the radicand (a squared length) just above zero; the solve is not
-    # differentiated, so a bare eps rather than eps**2 is fine here.
-    p = jnp.sqrt(jnp.maximum(2.0 * cset.lengths**2 - l2, eps))
-    proj2 = jnp.sum(u * bond, axis=1) - p
-    lam2 = cset.sdiag * _solve(a_mat, cset.sdiag * proj2, cset.order)
-    return _apply_multipliers(r, u, lam2, cset)
+    # Step 2: length correction p_k = sqrt(2 d^2 - l^2) for the rotational error. The
+    # right-hand side is d - p, which vanishes exactly when l = d, so repeating it converges.
+    for _ in range(2):
+        bond = r[a] - r[b]
+        l2 = jnp.sum(bond * bond, axis=1)
+        # Floor the radicand (a squared length) just above zero; the solve is not
+        # differentiated, so a bare eps rather than eps**2 is fine here.
+        p = jnp.sqrt(jnp.maximum(2.0 * cset.lengths**2 - l2, eps))
+        proj2 = cset.lengths - p
+        lam2 = cset.sdiag * _solve(a_mat, cset.sdiag * proj2, cset.order)
+        r = _apply_multipliers(r, u, lam2, cset)
+    return r
 
 
 def apply_velocity_constraint(

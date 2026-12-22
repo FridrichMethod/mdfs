@@ -78,6 +78,19 @@ def test_position_projection_restores_bonds(constrained):
     assert dev < 5e-4 < unc  # nm
 
 
+def test_position_projection_is_accurate_at_4fs_with_hmr(constrained):
+    # One length correction leaves ~1e-4 here, enough to heat a 4 fs NVE run steadily.
+    sp, _cset, _bonded, _nb, _efn, R0 = constrained
+    mass = mdfs.repartition_hydrogen_masses(sp.masses, sp.bonds)
+    pairs, lengths = C.select_hbond_constraints(sp.bonds, sp.bond_r0, sp.masses)
+    cset = C.make_constraint_set(pairs, lengths, mass, sp.n_atoms)
+    V = mdfs.maxwell_boltzmann_velocities(
+        jax.random.PRNGKey(0), mass, 300.0, sp.n_atoms, constraints=cset, positions=R0
+    )
+    R = C.apply_position_constraint(R0, R0 + 0.004 * V, cset)
+    assert np.max(np.abs(_bond_lengths(R, pairs) / lengths - 1.0)) < 2e-5
+
+
 def test_velocity_projection_removes_along_bond(constrained):
     _sp, cset, _bonded, _nb, _efn, R0 = constrained
     V = jax.random.normal(jax.random.PRNGKey(1), R0.shape)
