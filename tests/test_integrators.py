@@ -44,6 +44,15 @@ def test_maxwell_boltzmann_variance():
     assert float(jnp.var(V)) == pytest.approx(expected_var, rel=0.05)
 
 
+def test_maxwell_boltzmann_uses_per_atom_masses():
+    n, temp = 5000, 300.0
+    mass = jnp.repeat(jnp.array([1.0, 16.0]), n)
+    V = maxwell_boltzmann_velocities(jax.random.PRNGKey(0), mass, temp, 2 * n)
+    kT = BOLTZMANN_KJ_PER_MOL_K * temp
+    assert float(jnp.var(V[:n])) == pytest.approx(kT / 1.0, rel=0.05)
+    assert float(jnp.var(V[n:])) == pytest.approx(kT / 16.0, rel=0.05)
+
+
 def test_nve_energy_conservation():
     k, mass, dt = 50.0, 10.0, 0.005
     energy_fn = _harmonic(k)
