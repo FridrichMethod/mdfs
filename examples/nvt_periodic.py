@@ -37,7 +37,8 @@ def main() -> None:
     nonbonded = mdfs.to_nonbonded_set(  # dense (N, N) path, periodic + DSF cutoff
         sp,
         r_cut_lj=r_cut,
-        dsf=DSFParams(alpha=2.0, r_cut=r_cut),
+        # Weak damping: an isolated peptide has no solvent to screen its charges.
+        dsf=DSFParams(alpha=0.5, r_cut=r_cut),
     )
 
     mass = jnp.asarray(sp.masses)
