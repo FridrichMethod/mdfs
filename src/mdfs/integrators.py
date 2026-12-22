@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import grad, jit
 
 from mdfs.constants import BOLTZMANN_KJ_PER_MOL_K
@@ -63,6 +64,26 @@ def temperature(
     return 2.0 * kinetic_energy(V, mass) / (n_dof * kB)
 
 
+def _check_constraint_masses(mass: jax.Array | float, constraints: ConstraintSet) -> None:
+    """Raise ``ValueError`` if ``constraints`` was built for masses other than ``mass``.
+
+    A mismatch breaks momentum and energy conservation while bond lengths still look right.
+    """
+    inputs = (mass, constraints.pairs, constraints.w_a, constraints.w_b)
+    if any(isinstance(x, jax.core.Tracer) for x in inputs):
+        return  # no concrete values to compare, e.g. when differentiating through mass
+    pairs = np.asarray(constraints.pairs)
+    m = np.asarray(mass, dtype=np.float64)
+    m_pair = np.full(pairs.shape, m.item()) if m.size == 1 else m.reshape(-1)[pairs]
+    w_pair = np.column_stack([constraints.w_a, constraints.w_b])
+    if not np.allclose(1.0 / m_pair, w_pair, rtol=1e-4, atol=0.0):
+        raise ValueError(
+            "constraints was built with different masses than the integrator's mass; "
+            "pass the integration masses (after any HMR) to make_constraint_set or "
+            "setup_hbond_constraints."
+        )
+
+
 def velocity_verlet(
     energy_fn: EnergyFn,
     shift_fn: ShiftFn,
@@ -74,14 +95,19 @@ def velocity_verlet(
 
     With ``constraints``, this is RATTLE: positions are projected onto the
     constraint manifold after the drift and velocities after the final kick.
+
+    Raises:
+        ValueError: if ``constraints`` was built with masses other than ``mass``.
     """
+    if constraints is not None:
+        _check_constraint_masses(mass, constraints)
     force_fn = grad(energy_fn)
 
     @jit
     def step(state: State) -> State:
         R, V, box, t = state
         m = _as_col(mass, R)
-        F = -force_fn(R)
+        F = -force_fn(R)  # same as the last step's f_new; recomputed so State stays minimal
         v_half = V + 0.5 * dt * F / m
         r_unc = shift_fn(R, v_half * dt)
         if constraints is None:
@@ -121,7 +147,16 @@ def langevin_baoab(
     ``V <- c V + sqrt((1 - c^2) kT / m) xi`` with ``c = exp(-gamma dt)``. With
     ``constraints`` this is constrained (g-)BAOAB: positions are projected after
     each half-drift and velocities after each velocity update.
+
+    Positions are sampled accurately at the usual timesteps, but the kinetic temperature
+    of the returned velocities reads low, by a fraction of about ``(w dt)^2 / 4`` for a
+    mode of angular frequency ``w``. Do not raise ``params.temperature`` to compensate.
+
+    Raises:
+        ValueError: if ``constraints`` was built with masses other than ``mass``.
     """
+    if constraints is not None:
+        _check_constraint_masses(mass, constraints)
     force_fn = grad(energy_fn)
     gamma, temp, kB = params.gamma, params.temperature, params.kB
     c = jnp.exp(-gamma * dt)
@@ -143,6 +178,7 @@ def langevin_baoab(
         m = _as_col(mass, R)
         sigma = jnp.sqrt((1.0 - c * c) * kB * temp / m)
 
+        # The first B repeats the last step's final force; recomputed so State stays minimal.
         V = vconstrain(R, V + half * -force_fn(R) / m)  # B
         R, V = drift(R, V)  # A
         key, sub = jax.random.split(key)  # O
@@ -169,9 +205,14 @@ def maxwell_boltzmann_velocities(
     components (which the constraints forbid) are projected out; otherwise the raw
     sample carries ~kT in each of the K constraint directions and the initial
     temperature (reported with ``3N - K`` dof) is overstated.
+
+    Raises:
+        ValueError: if ``constraints`` is given without ``positions``.
     """
     m = jnp.broadcast_to(_as_col(mass, jnp.zeros((n_atoms, 1))), (n_atoms, 1))
     v = jax.random.normal(key, (n_atoms, 3)) * jnp.sqrt(kB * temperature / m)
-    if constraints is not None and positions is not None:
+    if constraints is not None:
+        if positions is None:
+            raise ValueError("constraints also needs positions, to project out bond velocities")
         v = apply_velocity_constraint(positions, v, constraints)
     return v

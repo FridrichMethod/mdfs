@@ -70,21 +70,17 @@ def test_hmr_stabilizes_2fs(poly_a_params):
     energy_fn, _, _ = mdfs.make_energy_fn(None, bonded, nb)
     R0 = mdfs.minimize_energy(energy_fn, jnp.asarray(sp.positions), max_iter=200).positions
 
-    def drift(mass: np.ndarray) -> float:
+    def energy_std(mass: np.ndarray) -> float:
+        # Every step counts: a max - min over a few samples depends on where they fall.
         mass = jnp.asarray(mass)
         V0 = mdfs.maxwell_boltzmann_velocities(jax.random.PRNGKey(0), mass, 300.0, sp.n_atoms)
         state, step = mdfs.simulate_nve(R0, V0, None, bonded, nb, dt=0.002, mass=mass)
-        total: list[float] = []
-        mdfs.run(
-            step,
-            state,
-            1000,
-            report_interval=50,
-            callback=lambda _i, s: total.append(
-                float(energy_fn(s.R)) + float(mdfs.kinetic_energy(s.V, mass))
-            ),
-        )
-        e = np.array(total)
-        return (e.max() - e.min()) / abs(e.mean())
 
-    assert drift(repartition_hydrogen_masses(sp.masses, sp.bonds)) < drift(sp.masses)
+        def body(s, _):
+            s = step(s)
+            return s, energy_fn(s.R) + mdfs.kinetic_energy(s.V, mass)
+
+        _, total = jax.lax.scan(body, state, None, length=500)
+        return float(jnp.std(total))
+
+    assert energy_std(repartition_hydrogen_masses(sp.masses, sp.bonds)) < energy_std(sp.masses)
