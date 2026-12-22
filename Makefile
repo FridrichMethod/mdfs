@@ -6,6 +6,7 @@ RUFF := $(PYTHON) -m ruff
 MYPY := $(PYTHON) -m mypy
 BANDIT := $(PYTHON) -m bandit
 PRECOMMIT := $(PYTHON) -m pre_commit
+LINT_PATHS := src tests examples benchmarks
 
 .DEFAULT_GOAL := help
 
@@ -32,12 +33,12 @@ slow-test:  ## Run the full suite including slow/e2e tests
 	$(PYTEST)
 
 lint:  ## Run ruff lint + format check
-	$(RUFF) check src tests
-	$(RUFF) format --check src tests
+	$(RUFF) check $(LINT_PATHS)
+	$(RUFF) format --check $(LINT_PATHS)
 
 format:  ## Auto-format and fix lint
-	$(RUFF) format src tests
-	$(RUFF) check --fix src tests
+	$(RUFF) format $(LINT_PATHS)
+	$(RUFF) check --fix $(LINT_PATHS)
 
 mypy:  ## Type-check the package
 	$(MYPY) src/mdfs
