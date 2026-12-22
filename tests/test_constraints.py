@@ -35,6 +35,25 @@ def _bond_lengths(R, pairs):
     return np.linalg.norm(R[p[:, 0]] - R[p[:, 1]], axis=1)
 
 
+def _toy_trimer():
+    """A bent H-C-H: ``(mass, R0, cset)`` with two 0.109 nm constraints sharing the carbon."""
+    mass = np.array([12.0, 1.0, 1.0])
+    d = 0.109
+    R0 = d * jnp.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-0.28, 0.96, 0.0]])
+    cset = C.make_constraint_set(np.array([[0, 1], [0, 2]]), np.array([d, d]), mass, 3)
+    return mass, R0, cset
+
+
+def _make_stepper(integrator, energy_fn, dt, mass, cset):
+    """A constrained ``(state, key) -> (state, key)`` stepper without thermostat noise."""
+    _, shift = mdfs.free()
+    if integrator == "baoab":
+        params = mdfs.LangevinParams(gamma=0.0, temperature=300.0)
+        return mdfs.langevin_baoab(energy_fn, shift, dt, mass, params, constraints=cset)
+    step = mdfs.velocity_verlet(energy_fn, shift, dt, mass, constraints=cset)
+    return lambda state, key: (step(state), key)
+
+
 def test_selection_and_dof(poly_a_params):
     sp = poly_a_params
     pairs, lengths = C.select_hbond_constraints(sp.bonds, sp.bond_r0, sp.masses)
@@ -172,3 +191,31 @@ def test_constrained_baoab_temperature(constrained):
         if i >= 2000 and i % 20 == 0:
             temps.append(float(mdfs.temperature(state.V, mass, n_dof=dof)))
     assert np.mean(temps) == pytest.approx(300.0, rel=0.1)
+
+
+@pytest.mark.parametrize("integrator", ["verlet", "baoab"])
+def test_constrained_steppers_hold_constraints_and_energy(integrator):
+    # With gamma = 0 BAOAB has no thermostat, so energy conservation tests its RATTLE terms.
+    mass, R0, cset = _toy_trimer()
+
+    def energy_fn(R):
+        return 500.0 * jnp.sum(R * R)
+
+    step = _make_stepper(integrator, energy_fn, 0.002, mass, cset)
+    key = jax.random.PRNGKey(0)
+    V0 = mdfs.maxwell_boltzmann_velocities(key, mass, 300.0, 3, constraints=cset, positions=R0)
+
+    def body(carry, _):
+        state, key = step(*carry)
+        a, b = cset.pairs[:, 0], cset.pairs[:, 1]
+        bond, rel_v = state.R[a] - state.R[b], state.V[a] - state.V[b]
+        length = jnp.linalg.norm(bond, axis=1)
+        along = jnp.sum(bond * rel_v, axis=1) / length
+        total = energy_fn(state.R) + mdfs.kinetic_energy(state.V, mass)
+        return (state, key), (length - cset.lengths, along, total)
+
+    state = mdfs.State(R0, V0, jnp.zeros(3), jnp.asarray(0.0))
+    _, (dev, along, total) = jax.lax.scan(body, (state, key), None, length=2000)
+    assert float(jnp.max(jnp.abs(dev))) < 1e-4  # nm
+    assert float(jnp.max(jnp.abs(along))) < 1e-3  # nm/ps
+    assert float((total.max() - total.min()) / total.mean()) < 0.02
