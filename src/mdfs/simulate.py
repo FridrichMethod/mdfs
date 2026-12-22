@@ -11,11 +11,13 @@ systems can pass a cutoff pair list instead.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from mdfs.constants import BOLTZMANN_KJ_PER_MOL_K
 from mdfs.constraints import ConstraintSet
@@ -30,6 +32,8 @@ from mdfs.space import free as space_free
 from mdfs.space import periodic as space_periodic
 from mdfs.types import DisplacementFn, ShiftFn
 
+logger = logging.getLogger(__name__)
+
 
 def _build_space(box: jax.Array | None) -> tuple[DisplacementFn, ShiftFn, jax.Array]:
     if box is None:
@@ -40,13 +44,38 @@ def _build_space(box: jax.Array | None) -> tuple[DisplacementFn, ShiftFn, jax.Ar
     return displacement_fn, shift_fn, sim_box
 
 
+def _check_cutoffs(box: jax.Array, nonbonded: NonbondedSet) -> None:
+    """Check that pair forces vanish by ``min(box) / 2``, where the nearest image changes."""
+    dsf = nonbonded.dsf
+    cutoffs = {"r_cut_lj": nonbonded.r_cut_lj, "dsf.r_cut": None if dsf is None else dsf.r_cut}
+    for name, r_cut in cutoffs.items():
+        if r_cut is None:
+            logger.warning(
+                "Periodic box without %s: pair forces jump at half the box length, so this is "
+                "only valid for a system smaller than that.",
+                name,
+            )
+        elif isinstance(box, jax.core.Tracer) or isinstance(r_cut, jax.core.Tracer):
+            continue  # no concrete value while differentiating with respect to box or r_cut
+        # The tolerance admits r_cut == min(box) / 2 with a box rounded to float32.
+        elif float(r_cut) > 0.5 * float(np.asarray(box).min()) * (1 + 1e-6):
+            raise ValueError(f"{name}={r_cut} nm exceeds half the shortest box length of {box} nm.")
+
+
 def make_energy_fn(
     box: jax.Array | None,
     bonded: BondedSet,
     nonbonded: NonbondedSet,
 ) -> tuple[Callable[[jax.Array], jax.Array], ShiftFn, jax.Array]:
-    """Return ``(energy_fn(R), shift_fn, sim_box)`` for the given parameters/box."""
+    """Return ``(energy_fn(R), shift_fn, sim_box)`` for the given parameters/box.
+
+    Raises:
+        ValueError: If a cutoff exceeds half the shortest box length, where the
+            minimum-image convention breaks down.
+    """
     displacement_fn, shift_fn, sim_box = _build_space(box)
+    if box is not None:
+        _check_cutoffs(sim_box, nonbonded)
     return total_energy_fn(displacement_fn, bonded, nonbonded), shift_fn, sim_box
 
 
