@@ -45,6 +45,14 @@ from mdfs.types import StrPath
 
 logger = logging.getLogger(__name__)
 
+# The OpenMM force classes whose terms are read into :class:`SystemParams`.
+_EXTRACTED_FORCES = (
+    "HarmonicBondForce",
+    "HarmonicAngleForce",
+    "PeriodicTorsionForce",
+    "NonbondedForce",
+)
+
 
 @dataclass(frozen=True)
 class SystemParams:
@@ -125,12 +133,46 @@ def prepare_topology(
     return modeller.topology, modeller.positions, forcefield
 
 
+def _validate_system(system: System, masses: np.ndarray) -> None:
+    """Raise ``ValueError`` if mdfs would silently lose or mishandle part of ``system``."""
+    if n_constraints := system.getNumConstraints():
+        raise ValueError(
+            f"The OpenMM System has {n_constraints} constraints; the bonds and angles they "
+            "replace would be lost. Rebuild it with createSystem(..., constraints=None, "
+            "rigidWater=False), and use mdfs.setup_hbond_constraints to constrain X-H bonds."
+        )
+    names = [force.__class__.__name__ for force in system.getForces()]
+    # CMMotionRemover has no energy; CMAPTorsionForce is reported by the caller.
+    accepted = {*_EXTRACTED_FORCES, "CMAPTorsionForce", "CMMotionRemover"}
+    if unsupported := sorted(set(names) - accepted):
+        raise ValueError(
+            f"Unsupported OpenMM forces: {', '.join(unsupported)}. mdfs reads only "
+            f"{', '.join(_EXTRACTED_FORCES)}; remove the others or use a force field without them."
+        )
+    if duplicates := [name for name in _EXTRACTED_FORCES if names.count(name) > 1]:
+        raise ValueError(
+            f"The OpenMM System has more than one {', '.join(duplicates)}; mdfs reads one force "
+            "of each class, so merge their terms into a single force."
+        )
+    if n_massless := np.count_nonzero(masses <= 0.0):
+        raise ValueError(
+            f"The OpenMM System has {n_massless} particles without a positive mass; mdfs supports "
+            "neither virtual sites (e.g. four-site water) nor massless (frozen) atoms. Use a "
+            "model without virtual sites and give every atom its mass."
+        )
+
+
 def extract_system_params(
     system: System,
     topology: Topology,
     positions: unit.Quantity,
 ) -> SystemParams:
-    """Read fully-resolved per-instance parameters from an OpenMM ``System``."""
+    """Read fully-resolved per-instance parameters from an OpenMM ``System``.
+
+    Raises:
+        ValueError: If ``system`` has constraints, an unsupported force class, several
+            forces of one class, or particles without mass, none of which mdfs can represent.
+    """
     n = system.getNumParticles()
 
     pos = np.array(positions.value_in_unit(unit.nanometer), dtype=np.float64)
@@ -138,6 +180,7 @@ def extract_system_params(
         [system.getParticleMass(i).value_in_unit(unit.dalton) for i in range(n)],
         dtype=np.float64,
     )
+    _validate_system(system, masses)
 
     box_lengths: np.ndarray | None = None
     box_vecs = topology.getPeriodicBoxVectors()

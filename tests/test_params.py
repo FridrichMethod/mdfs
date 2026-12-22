@@ -5,6 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import openmm
+import pytest
+from openmm import app, unit
 
 import mdfs
 
@@ -16,6 +19,25 @@ HETATM    2  H1  HOH A   1       0.957   0.000   0.000  1.00  0.00           H
 HETATM    3  H2  HOH A   1      -0.240   0.927   0.000  1.00  0.00           H
 END
 """
+
+
+def _toy_system() -> openmm.System:
+    """Two bonded atoms: about the smallest OpenMM ``System`` that mdfs can read."""
+    system = openmm.System()
+    bond = openmm.HarmonicBondForce()
+    nonbonded = openmm.NonbondedForce()
+    for charge in (1.0, -1.0):
+        system.addParticle(12.0)
+        nonbonded.addParticle(charge, 0.3, 0.0)
+    bond.addBond(0, 1, 0.15, 1000.0)
+    system.addForce(bond)
+    system.addForce(nonbonded)
+    return system
+
+
+def _extract_toy(system: openmm.System) -> mdfs.SystemParams:
+    positions = np.array([[0.0, 0.0, 0.0], [0.5, 0.0, 0.0]]) * unit.nanometer
+    return mdfs.extract_system_params(system, app.Topology(), positions)
 
 
 def test_poly_a_counts(poly_a_params):
@@ -74,3 +96,36 @@ def test_system_params_from_pdb_keeps_water_bonds(tmp_path):
     sp, _ = mdfs.system_params_from_pdb(pdb, ffxml="amber14/tip3p.xml", add_hydrogens=False)
     assert sp.bonds.shape == (2, 2)
     assert sp.angles.shape == (1, 3)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "message"),
+    [
+        pytest.param(
+            lambda system: system.addConstraint(0, 1, 0.15), "rigidWater=False", id="constraint"
+        ),
+        pytest.param(
+            lambda system: system.addForce(openmm.CustomExternalForce("x")),
+            "CustomExternalForce",
+            id="unsupported-force",
+        ),
+        pytest.param(
+            lambda system: system.addForce(openmm.HarmonicBondForce()),
+            "HarmonicBondForce",
+            id="duplicate-force",
+        ),
+        pytest.param(lambda system: system.setParticleMass(1, 0.0), "massless", id="zero-mass"),
+    ],
+)
+def test_extract_rejects_systems_it_cannot_represent(spoil, message):
+    system = _toy_system()
+    spoil(system)
+    with pytest.raises(ValueError, match=message):
+        _extract_toy(system)
+
+
+def test_extract_ignores_cm_motion_remover():
+    """``createSystem`` adds a CMMotionRemover by default; it carries no energy."""
+    system = _toy_system()
+    system.addForce(openmm.CMMotionRemover())
+    assert _extract_toy(system).bonds.shape == (1, 2)
