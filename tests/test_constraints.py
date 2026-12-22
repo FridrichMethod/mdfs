@@ -135,6 +135,12 @@ def test_maxwell_boltzmann_respects_constraints(constrained):
     assert np.max(np.abs(along)) < 5e-5
 
 
+def test_maxwell_boltzmann_requires_positions_with_constraints():
+    mass, _R0, cset = _toy_trimer()
+    with pytest.raises(ValueError, match="positions"):
+        mdfs.maxwell_boltzmann_velocities(jax.random.PRNGKey(0), mass, 300.0, 3, constraints=cset)
+
+
 def test_energy_logger_uses_constraint_dof(constrained):
     sp, cset, _bonded, _nb, energy_fn, R0 = constrained
     from mdfs.integrators import State

@@ -199,9 +199,14 @@ def maxwell_boltzmann_velocities(
     components (which the constraints forbid) are projected out; otherwise the raw
     sample carries ~kT in each of the K constraint directions and the initial
     temperature (reported with ``3N - K`` dof) is overstated.
+
+    Raises:
+        ValueError: if ``constraints`` is given without ``positions``.
     """
     m = jnp.broadcast_to(_as_col(mass, jnp.zeros((n_atoms, 1))), (n_atoms, 1))
     v = jax.random.normal(key, (n_atoms, 3)) * jnp.sqrt(kB * temperature / m)
-    if constraints is not None and positions is not None:
+    if constraints is not None:
+        if positions is None:
+            raise ValueError("constraints also needs positions, to project out bond velocities")
         v = apply_velocity_constraint(positions, v, constraints)
     return v
