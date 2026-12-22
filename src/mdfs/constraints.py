@@ -200,8 +200,8 @@ def apply_position_constraint(
     """Project unconstrained positions ``r_unc`` onto the constraint manifold.
 
     Directions are taken at the reference (start-of-step) positions ``r_ref``.
-    Runs the LINCS length expansion plus two length-correction passes. One pass is
-    enough at 2 fs; the second keeps a 4 fs (HMR) NVE run from heating steadily.
+    Runs the LINCS length expansion plus two length-correction passes. With only one,
+    an NVE run heats steadily: clearly at 4 fs (HMR), barely at 2 fs.
     """
     u = _unit_bonds(r_ref, cset, eps=eps)
     a_mat = _coupling_matrix(u, cset)
