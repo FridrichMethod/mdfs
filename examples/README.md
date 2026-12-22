@@ -15,6 +15,7 @@ root with the project's `.venv`:
 | [`nvt_periodic.py`](nvt_periodic.py) | NVT | yes | DSF + LJ cutoff, MIC | periodic box, damped-shifted-force electrostatics |
 | [`nvt_hmr.py`](nvt_hmr.py) | NVT | no | plain LJ+Coulomb, dense | hydrogen mass repartitioning -> dt = 2 fs (~4× faster) |
 | [`nvt_constraints.py`](nvt_constraints.py) | NVT | no | plain LJ+Coulomb, dense | LINCS H-bond constraints (RATTLE/BAOAB) -> dt = 2 fs |
+| [`differentiate_trajectory.py`](differentiate_trajectory.py) | NVE | no | plain LJ+Coulomb, dense | gradient through 20 steps with respect to a charge scale and the initial positions |
 
 All examples use the bundled `assets/poly_A.pdb` (10-residue polyalanine, 103 atoms
 after adding hydrogens) and run on whatever device JAX selects (`JAX_PLATFORMS=cpu`
