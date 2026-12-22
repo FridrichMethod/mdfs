@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `examples/differentiate_trajectory.py`: the gradient of an observable through a short
+  trajectory with respect to a force-field parameter and the initial positions, checked
+  against finite differences.
+
 ### Fixed
 
 - **Periodic runs survive a molecule crossing a box face.** The shift function of
@@ -52,6 +58,10 @@ All notable changes to this project are documented here. The format is based on
   box is given without cutoffs.
 - `make_energy_fn` returns a jitted energy function, so `EnergyLogger` reports are much
   cheaper, especially on GPU.
+- The examples and the notebook minimize to convergence. `examples/nve_vacuum.py` reports
+  the rms energy fluctuation instead of a relative drift, and `examples/nvt_periodic.py`
+  uses a DSF `alpha` of 0.5 /nm instead of 2.0, which overdamped the electrostatics of an
+  isolated peptide.
 - `ONE_4PI_EPS0` is 138.93545764438198, the value OpenMM 8.5 uses (was 138.935456). This
   improves nonbonded agreement with OpenMM from about 1e-8 to 3e-12 relative.
 - The CMAP warning says that the omitted term is part of the backbone phi/psi potential

@@ -97,7 +97,8 @@ uv pip install -p .venv/bin/python -e ".[notebook]"
 ## Examples and benchmarks
 
 [`examples/`](examples) has runnable scripts covering each configuration — NVE/NVT,
-vacuum/periodic, minimization (see [`examples/README.md`](examples/README.md)).
+vacuum/periodic, minimization, and differentiating through a trajectory (see
+[`examples/README.md`](examples/README.md)).
 [`benchmarks/`](benchmarks) measures throughput and size scaling
 (see [`benchmarks/README.md`](benchmarks/README.md)).
 
