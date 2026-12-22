@@ -106,7 +106,7 @@ def velocity_verlet(
     def step(state: State) -> State:
         R, V, box, t = state
         m = _as_col(mass, R)
-        F = -force_fn(R)
+        F = -force_fn(R)  # same as the last step's f_new; recomputed so State stays minimal
         v_half = V + 0.5 * dt * F / m
         r_unc = shift_fn(R, v_half * dt)
         if constraints is None:
@@ -147,6 +147,10 @@ def langevin_baoab(
     ``constraints`` this is constrained (g-)BAOAB: positions are projected after
     each half-drift and velocities after each velocity update.
 
+    Positions are sampled accurately at the usual timesteps, but the kinetic temperature
+    of the returned velocities reads low, by a fraction of about ``(w dt)^2 / 4`` for a
+    mode of angular frequency ``w``. Do not raise ``params.temperature`` to compensate.
+
     Raises:
         ValueError: if ``constraints`` was built with masses other than ``mass``.
     """
@@ -173,6 +177,7 @@ def langevin_baoab(
         m = _as_col(mass, R)
         sigma = jnp.sqrt((1.0 - c * c) * kB * temp / m)
 
+        # The first B repeats the last step's final force; recomputed so State stays minimal.
         V = vconstrain(R, V + half * -force_fn(R) / m)  # B
         R, V = drift(R, V)  # A
         key, sub = jax.random.split(key)  # O
