@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import openmm
@@ -146,3 +147,24 @@ def test_ion_pair_with_empty_bonded_forces():
     disp, _ = mdfs.free()
     energy_fn = mdfs.total_energy_fn(disp, mdfs.to_bonded_set(sp), mdfs.to_nonbonded_set(sp))
     assert float(energy_fn(jnp.asarray(sp.positions))) == pytest.approx(-mdfs.ONE_4PI_EPS0 / 0.5)
+
+
+def test_ff14sb_matches_full_openmm_system():
+    """ff14SB has no CMAP, so mdfs reproduces the complete OpenMM energy and forces."""
+    ffxml = "amber14/protein.ff14SB.xml"
+    sp, topology = mdfs.system_params_from_pdb(POLY_A_PDB, ffxml=ffxml)
+    context = openmm.Context(
+        app.ForceField(ffxml).createSystem(topology),
+        openmm.VerletIntegrator(0.001),
+        openmm.Platform.getPlatformByName("Reference"),
+    )
+    context.setPositions(sp.positions)
+    state = context.getState(getEnergy=True, getForces=True)
+    e_ref = state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+    f_ref = state.getForces(asNumpy=True).value_in_unit(unit.kilojoule_per_mole / unit.nanometer)
+
+    disp, _ = mdfs.free()
+    energy_fn = mdfs.total_energy_fn(disp, mdfs.to_bonded_set(sp), mdfs.to_nonbonded_set(sp))
+    energy, grad = jax.jit(jax.value_and_grad(energy_fn))(jnp.asarray(sp.positions))
+    assert float(energy) == pytest.approx(e_ref, abs=1e-3)
+    np.testing.assert_allclose(-np.asarray(grad), f_ref, atol=1e-3)

@@ -13,8 +13,10 @@ per-instance parameters off the resulting :class:`openmm.System` forces:
   exception list (1-2/1-3 exclusions and scaled 1-4 interactions)
 
 OpenMM resolves atom typing, wildcard torsion matching, and 1-4 scaling for us.
-``CMAPTorsionForce`` (ff19SB's backbone correction) is intentionally **not**
-extracted -- see the project README for this documented limitation.
+``CMAPTorsionForce`` is intentionally **not** extracted. In ff19SB it is the backbone
+phi/psi torsion potential of the non-terminal residues (their cosine terms are zero),
+so default runs do not reproduce ff19SB's backbone conformational preferences.
+``ffxml="amber14/protein.ff14SB.xml"`` (ships with OpenMM) is fully covered.
 
 Everything is returned in mdfs units (nm, ps, amu, kJ/mol, e); see
 :mod:`mdfs.constants`.
@@ -198,8 +200,9 @@ def extract_system_params(
     forces = {f.__class__.__name__: f for f in system.getForces()}
     if "CMAPTorsionForce" in forces:
         logger.warning(
-            "CMAPTorsionForce present in the OpenMM system but not extracted; "
-            "mdfs energetics omit the ff19SB backbone CMAP correction (documented limitation)."
+            "CMAPTorsionForce is present in the OpenMM System but not extracted; mdfs energies and "
+            "forces omit this part of the backbone phi/psi potential. For a protein force field "
+            'that mdfs covers fully, use ffxml="amber14/protein.ff14SB.xml" (ships with OpenMM).'
         )
 
     bonds, bond_k, bond_r0 = _extract_bonds(forces.get("HarmonicBondForce"))
