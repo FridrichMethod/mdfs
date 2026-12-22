@@ -50,7 +50,7 @@ because at 2,060 atoms a single step takes about half a second.
   stretch entirely → a robust **2 fs** (1,101 ns/day; the constraint solve adds
   per-step cost, so at tiny N this trails HMR-2fs) and, combined with HMR, **4 fs**
   (**2,220 ns/day**, the fastest). An NVE run at 4 fs shows larger energy fluctuations
-  than at 2 fs, but no steady drift. With HMR, pass the **pre-HMR** masses as
+  than at 2 fs, but no steady heating. With HMR, pass the **pre-HMR** masses as
   `selection_masses` so the inflated H masses are still detected.
 
 End to end, dense + constraints + HMR at 4 fs is **~18×** faster at 103 atoms
