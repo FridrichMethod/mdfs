@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
+Correctness release. It fixes several cases that gave wrong results without an error:
+molecules crossing a periodic box face, torsion phases other than 0 or pi, energy
+minimization in float32, and constrained NVE at 4 fs. Systems that mdfs cannot represent
+are now rejected. Three API changes are marked **Breaking** below.
+
 ### Added
 
 - `examples/differentiate_trajectory.py`: the gradient of an observable through a short
@@ -36,7 +43,7 @@ All notable changes to this project are documented here. The format is based on
   to be below 100 kJ/mol/nm.
 - **LINCS applies two length corrections** with a right-hand side that converges. With
   one, constrained NVE at 4 fs with HMR heated steadily (about +3 kJ/mol/ps on poly_A,
-  now zero within error). Constrained trajectories change numerically.
+  now about -0.005). Constrained trajectories change numerically.
 - **Mismatched constraint masses are rejected.** `velocity_verlet`, `langevin_baoab`, and
   the `simulate_*` drivers raise `ValueError` when `constraints` was built with different
   masses than the integrator's `mass`, which silently gave wrong dynamics.
@@ -58,10 +65,10 @@ All notable changes to this project are documented here. The format is based on
   box is given without cutoffs.
 - `make_energy_fn` returns a jitted energy function, so `EnergyLogger` reports are much
   cheaper, especially on GPU.
-- The examples that minimize, and the notebook, now run to convergence. `examples/nve_vacuum.py` reports
-  the rms energy fluctuation instead of a relative drift, and `examples/nvt_periodic.py`
-  uses a DSF `alpha` of 0.5 /nm instead of 2.0, which overdamped the electrostatics of an
-  isolated peptide.
+- The examples that minimize, and the notebook, now run to convergence.
+  `examples/nve_vacuum.py` reports the rms energy fluctuation instead of a relative drift,
+  and `examples/nvt_periodic.py` uses a DSF `alpha` of 0.5 /nm instead of 2.0, which
+  overdamped the electrostatics of an isolated peptide.
 - `ONE_4PI_EPS0` is 138.93545764438198, the value OpenMM 8.5 uses (was 138.935456). This
   improves nonbonded agreement with OpenMM from about 1e-8 to 3e-12 relative.
 - The CMAP warning says that the omitted term is part of the backbone phi/psi potential
