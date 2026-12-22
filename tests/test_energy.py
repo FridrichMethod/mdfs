@@ -176,6 +176,19 @@ def test_epsilon_gradient_finite_with_zero_epsilon_atom(pairs):
     assert g[0] == pytest.approx(fd, rel=1e-6)
 
 
+@pytest.mark.parametrize("r", [0.2, 0.4, 0.9])
+def test_dsf_matches_fennell_gezelter(r):
+    qiqj, alpha, rc = 0.5, 2.0, 1.0
+    # Damped Coulomb erfc(alpha r)/r, minus its value and slope at the cutoff.
+    shift = math.erfc(alpha * rc) / rc
+    slope = math.erfc(alpha * rc) / rc**2 + (
+        2.0 * alpha / math.sqrt(math.pi) * math.exp(-((alpha * rc) ** 2)) / rc
+    )
+    expected = ONE_4PI_EPS0 * qiqj * (math.erfc(alpha * r) / r - shift + slope * (r - rc))
+    val = float(energy.coulomb_dsf_pair(jnp.array(qiqj), jnp.array(r), alpha, rc))
+    assert val == pytest.approx(expected, rel=1e-9)
+
+
 def test_dsf_value_and_force_zero_at_cutoff():
     rc, alpha, qiqj = 1.0, 2.0, 0.5
     e_at_rc = float(
