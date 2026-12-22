@@ -170,7 +170,6 @@ class DSFParams(NamedTuple):
 
     alpha: float  # damping (1/nm)
     r_cut: float  # cutoff (nm)
-    k_e: float = ONE_4PI_EPS0
 
 
 def coulomb_dsf_pair(
@@ -286,7 +285,7 @@ def _pair_lj_coulomb(
     if nb.dsf is None:
         e_coul = coulomb_plain(qiqj, r, nb.k_e, eps=eps)
     else:
-        e_coul = coulomb_dsf_pair(qiqj, r, nb.dsf.alpha, nb.dsf.r_cut, nb.dsf.k_e, eps=eps)
+        e_coul = coulomb_dsf_pair(qiqj, r, nb.dsf.alpha, nb.dsf.r_cut, nb.k_e, eps=eps)
         e_coul = jnp.where(r < nb.dsf.r_cut, e_coul, 0.0)
     return e_lj + e_coul
 

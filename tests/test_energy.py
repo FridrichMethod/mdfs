@@ -215,6 +215,15 @@ def test_nonbonded_cutoff_excludes_far_pairs():
     assert abs(float(energy.nonbonded_energy(near, nb, disp))) > 1e-6
 
 
+def test_dsf_uses_nonbonded_coulomb_constant():
+    disp, _ = mdfs.free()
+    nb = _two_atom_cutoff_nb(0.5)
+    R = jnp.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.35]])
+    no_coulomb = float(energy.nonbonded_energy(R, nb._replace(k_e=0.0), disp))
+    no_charge = float(energy.nonbonded_energy(R, nb._replace(q=jnp.zeros(2)), disp))
+    assert no_coulomb == pytest.approx(no_charge, rel=1e-9)
+
+
 def test_dihedral_grad_finite_at_exact_collinearity():
     # First three atoms exactly collinear -> n1 = 0; gradient must stay finite (not NaN).
     R = jnp.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.0]])
