@@ -49,17 +49,24 @@ def test_steepest_descent_default_step_is_stable_on_poly_a(poly_a_params):
     assert _max_force(energy_fn, res.positions) < 0.1 * _max_force(energy_fn, R0)
 
 
-def test_bfgs_finds_quadratic_minimum():
+def test_minimize_energy_finds_quadratic_minimum():
     center = jnp.array([[1.0, -2.0, 0.5]])
-    res = minimize_energy(_quadratic(center), jnp.zeros((1, 3)), max_iter=200)
+    res = minimize_energy(_quadratic(center), jnp.zeros((1, 3), dtype=jnp.float32), max_iter=200)
     assert res.energy < 1e-8
+    assert res.converged
+    assert res.positions.dtype == jnp.float32  # the optimizer's float64 stays internal
+
+
+def test_minimize_energy_reports_unconverged(caplog):
+    energy_fn = _quadratic(jnp.array([[1.0, -2.0, 0.5]]))
+    res = minimize_energy(energy_fn, jnp.zeros((1, 3)), max_iter=0)
+    assert not res.converged
+    assert "did not converge" in caplog.text
 
 
 def test_minimize_relaxes_poly_a(poly_a_params):
-    sp = poly_a_params
-    bonded = mdfs.to_bonded_set(sp)
-    nb = mdfs.to_nonbonded_set(sp)  # dense default
-    energy_fn, _, _ = mdfs.make_energy_fn(None, bonded, nb)
-    res = minimize_energy(energy_fn, jnp.asarray(sp.positions), max_iter=200)
-    assert res.energy < res.initial_energy
-    assert jnp.all(jnp.isfinite(res.positions))
+    energy_fn = _poly_a_energy_fn(poly_a_params)
+    res = minimize_energy(energy_fn, jnp.asarray(poly_a_params.positions))
+    assert res.converged
+    assert res.energy < -500.0  # from about +250 kJ/mol
+    assert _max_force(energy_fn, res.positions) < 10.0
