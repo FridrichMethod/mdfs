@@ -14,4 +14,4 @@ def test_boltzmann_value():
 
 def test_coulomb_constant_value():
     # OpenMM ONE_4PI_EPS0 in kJ*nm/(mol*e^2)
-    assert pytest.approx(138.935456, rel=1e-6) == ONE_4PI_EPS0
+    assert pytest.approx(138.93545764438198, rel=1e-12) == ONE_4PI_EPS0

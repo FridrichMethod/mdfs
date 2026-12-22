@@ -66,7 +66,17 @@ def neighbor_list(
     """Construct simple neighbor-list fns (allocate, update), a la jax_md.partition.
 
     Uses a Verlet buffer of ``skin`` and rebuilds when max displacement exceeds
-    half the skin.
+    half the skin. There is no cell list: the force loop scales with the number of
+    listed pairs, but each build checks all ``N * (N - 1) / 2`` pairs and the exclusion
+    mask is always ``(N, N)``.
+
+    A list gives correct forces only while both of these hold:
+
+    - No atom has moved more than half the skin. A stepper keeps the pairs it was built
+      with, so call ``update`` between steps and, whenever it rebuilds the list, build a
+      new stepper (which recompiles).
+    - ``NonbondedSet`` has both ``r_cut_lj`` and ``dsf`` set, with cutoffs no larger than
+      ``r_cut``. Otherwise interactions are silently truncated at the list radius.
     """
     r_list = r_cut + skin
 
@@ -80,8 +90,7 @@ def neighbor_list(
 
     def update(R: jax.Array, nbrs: NeighborList) -> NeighborList:
         # The pruned pair list has a data-dependent length, so rebuilding is done
-        # eagerly (outside jit). Drive jitted steppers with the returned pairs;
-        # rebuild between steps in Python when atoms drift past half the skin.
+        # eagerly (outside jit), in Python between steps.
         if float(_max_displacement(R, nbrs.ref_R, displacement_fn)) > 0.5 * nbrs.skin:
             return NeighborList(
                 pairs=_build_pairs(R, displacement_fn, nbrs.r_list),

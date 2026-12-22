@@ -37,6 +37,16 @@ def _safe_norm(
     return jnp.sqrt(jnp.sum(x * x, axis=axis, keepdims=keepdims) + eps * eps)
 
 
+def _safe_sqrt(x: jax.Array) -> jax.Array:
+    """Exact square root whose gradient at ``x == 0`` is 0 by convention, not infinite.
+
+    The inner ``where`` is needed because reverse mode also differentiates the branch
+    that is not selected, where ``0 * inf`` would give NaN.
+    """
+    zero = x == 0
+    return jnp.where(zero, 0.0, jnp.sqrt(jnp.where(zero, 1.0, x)))
+
+
 # ---------------------------------------------------------------------------
 # Bonded terms
 # ---------------------------------------------------------------------------
@@ -71,7 +81,7 @@ def angle_energy(
 
 
 def dihedral_phi(R: jax.Array, dihedrals: jax.Array, eps: float = _EPS) -> jax.Array:
-    """Signed dihedral angle phi for each ``(i, j, k, l)`` (Blondel-Karplus form).
+    """Dihedral angle phi (IUPAC sign) for each ``(i, j, k, l)`` (Blondel-Karplus form).
 
     Uses unnormalized plane normals (``x`` and ``y`` carry the same scale, so the
     ratio gives phi) with a guard so that at exact collinearity -- where a normal
@@ -85,7 +95,7 @@ def dihedral_phi(R: jax.Array, dihedrals: jax.Array, eps: float = _EPS) -> jax.A
     n1 = jnp.cross(b1, b2)
     n2 = jnp.cross(b2, b3)
     b2_hat = b2 / _safe_norm(b2, axis=1, keepdims=True, eps=eps)
-    m1 = jnp.cross(n1, b2_hat)
+    m1 = jnp.cross(b2_hat, n1)
     x = jnp.sum(n1 * n2, axis=1)
     y = jnp.sum(m1 * n2, axis=1)
     x = x + jnp.where(x * x + y * y < eps * eps, eps, 0.0)  # avoid atan2(0, 0)
@@ -125,7 +135,7 @@ def lj_mixed_eps_sigma(
     types_i: jax.Array, types_j: jax.Array, params: LJMixParams
 ) -> tuple[jax.Array, jax.Array]:
     """Lorentz-Berthelot mixing: ``sig_ij = (sig_i + sig_j)/2``, ``eps_ij = sqrt(eps_i eps_j)``."""
-    eps_ij = jnp.sqrt(params.eps_type[types_i] * params.eps_type[types_j])
+    eps_ij = _safe_sqrt(params.eps_type[types_i] * params.eps_type[types_j])
     sig_ij = 0.5 * (params.sig_type[types_i] + params.sig_type[types_j])
     return eps_ij, sig_ij
 
@@ -154,13 +164,17 @@ def coulomb_plain(
 class DSFParams(NamedTuple):
     """Damped-shifted-force Coulomb parameters (for periodic/cutoff electrostatics).
 
-    Note: the position-independent DSF self-energy term ``-k_e (alpha/sqrt(pi)) sum_i q_i^2``
-    is omitted; it does not affect forces or dynamics but offsets absolute energies.
+    ``alpha`` damps real pair interactions as well as cutoff artifacts. About 2 /nm is
+    usual for dense polar liquids with ``r_cut`` near 1.2 nm, but an isolated solute with
+    a long cutoff needs weak damping (about 0.5 /nm).
+
+    The constant self-energy, which does not affect forces, and the correction for
+    excluded pairs are omitted, so absolute DSF energies are not comparable with plain
+    Coulomb or Ewald. Compare energies only at the same ``alpha`` and ``r_cut``.
     """
 
     alpha: float  # damping (1/nm)
     r_cut: float  # cutoff (nm)
-    k_e: float = ONE_4PI_EPS0
 
 
 def coulomb_dsf_pair(
@@ -214,9 +228,13 @@ class NonbondedSet(NamedTuple):
     ``pairs=None`` (the default) uses the **dense** ``(N, N)`` formulation: forces
     (``jax.grad``) reduce over an axis instead of scattering onto atoms, which is
     far faster on GPU but uses O(N^2) memory -- ideal for up to a few thousand
-    atoms. Provide an explicit ``(Np, 2)`` pair list (e.g. from
-    :func:`mdfs.partition.neighbor_list`) to use the O(N) pair-list path for
-    larger systems.
+    atoms. An explicit ``(Np, 2)`` pair list selects the pair-list path, whose force
+    loop scales with the number of listed pairs; see
+    :func:`mdfs.partition.neighbor_list` for when a pruned list is valid.
+
+    ``exc_qq``, ``exc_sigma`` and ``exc_eps`` are independent copies, so scale them
+    together with ``q`` or ``lj_params``. A gradient with respect to ``q`` or
+    ``eps_type`` alone leaves out the 1-4 pairs.
 
     ``shift_lj`` (default True) shifts the LJ energy to zero at ``r_cut_lj`` for
     energy continuity. Note this removes only the energy jump, not the force
@@ -276,7 +294,7 @@ def _pair_lj_coulomb(
     if nb.dsf is None:
         e_coul = coulomb_plain(qiqj, r, nb.k_e, eps=eps)
     else:
-        e_coul = coulomb_dsf_pair(qiqj, r, nb.dsf.alpha, nb.dsf.r_cut, nb.dsf.k_e, eps=eps)
+        e_coul = coulomb_dsf_pair(qiqj, r, nb.dsf.alpha, nb.dsf.r_cut, nb.k_e, eps=eps)
         e_coul = jnp.where(r < nb.dsf.r_cut, e_coul, 0.0)
     return e_lj + e_coul
 
@@ -293,7 +311,7 @@ def _nonbonded_dense(
 
     lj_eps = nb.lj_params.eps_type[nb.types]
     lj_sig = nb.lj_params.sig_type[nb.types]
-    eps_ij = jnp.sqrt(lj_eps[:, None] * lj_eps[None, :])
+    eps_ij = _safe_sqrt(lj_eps[:, None] * lj_eps[None, :])
     sig_ij = 0.5 * (lj_sig[:, None] + lj_sig[None, :])
     qiqj = nb.q[:, None] * nb.q[None, :]
 
@@ -326,7 +344,8 @@ def nonbonded_energy(
     """LJ + Coulomb with exclusions and the exception term.
 
     Uses the dense ``(N, N)`` path when ``nb.pairs is None`` (default) and the
-    pair-list path otherwise. Both produce identical energies and forces.
+    pair-list path otherwise. Both give the same energies and forces when the pair
+    list holds every pair within the cutoffs.
     """
     if nb.pairs is None:
         return _nonbonded_dense(R, nb, displacement_fn, eps=eps)
