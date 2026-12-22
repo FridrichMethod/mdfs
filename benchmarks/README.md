@@ -32,20 +32,25 @@ it a *scatter*, which is far slower on GPU (see "Why the dense path" below).
 | NVT constrained + HMR (4 fs) | 103 | 5,253 | 6,423 | 2,220 | 0.16 |
 | NVE pair-list | 103 | 5,253 | 2,846 | 123 | 0.35 |
 | NVE pair-list | 515 | 132,355 | 151 | 6.5 | 6.6 |
+| NVE pair-list | 2,060 | 2,120,770 | 2 | 0.1 | 474 |
 
-Dense vs pair-list speedup: **3.4× at 103 atoms, 55× at 515, ~2,600× at 2,060**
-(the pair-list path falls off as O(N²); at 2,060 atoms it is ~0.1 ns/day).
+The two LINCS rows were measured with one length correction per projection. The solver
+applies two, which makes a constrained step about 7% slower on the GPU.
+
+Dense vs pair-list speedup: **3.4x at 103 atoms, 55x at 515, ~2,900x at 2,060**. The
+pair list here holds all N(N-1)/2 pairs. `benchmark.py` runs it only up to 1,030 atoms,
+because at 2,060 atoms a single step takes about half a second.
 
 **Larger timesteps.** Two ways to take a bigger step:
 
 - **HMR** (`mdfs.repartition_hydrogen_masses`) slows X-H stretches so dt = 2 fs is
-  stable without constraints (no per-step solver cost): poly_A **1,605 ns/day**,
-  2,060 atoms **1,049 ns/day**.
+  stable without constraints (no per-step solver cost): poly_A **1,619 ns/day**,
+  2,060 atoms **1,098 ns/day**.
 - **LINCS H-bond constraints** (`mdfs.setup_hbond_constraints`) remove the X-H
   stretch entirely → a robust **2 fs** (1,101 ns/day; the constraint solve adds
   per-step cost, so at tiny N this trails HMR-2fs) and, combined with HMR, **4 fs**
-  → **2,220 ns/day** (the fastest; 4 fs is best with a thermostat — NVE drift is
-  elevated by the H-angle limit). With HMR, pass the **pre-HMR** masses as
+  (**2,220 ns/day**, the fastest). An NVE run at 4 fs shows larger energy fluctuations
+  than at 2 fs, but no steady drift. With HMR, pass the **pre-HMR** masses as
   `selection_masses` so the inflated H masses are still detected.
 
 End to end, dense + constraints + HMR at 4 fs is **~18×** faster at 103 atoms
@@ -71,10 +76,16 @@ list**, the energy gathers `R[i], R[j]` over O(N²) pairs, so the gradient must
 scatter-add is atomic/serialized, hundreds of times slower than the forward pass
 (measured: forward ~20 µs, grad ~18 ms at 1,030 atoms). The **dense (N, N)**
 formulation builds pairwise quantities by broadcasting (`R[:,None]-R[None,:]`) and
-reduces to forces along an axis — a fast GPU reduction, no scatter. Cost: O(N²)
-memory (~50 MB at 2,060 atoms, ~300 MB at 5,150), so it is ideal up to a few
-thousand atoms. For larger or dilute/solvated systems, pass an O(N) neighbor list
-(`mdfs.partition.neighbor_list`) to use the pair-list path.
+reduces to forces along an axis: a fast GPU reduction, no scatter. Cost: O(N^2)
+memory, so it is ideal up to a few thousand atoms. The float32 displacement array alone
+takes ~50 MB at 2,060 atoms and ~300 MB at 5,150, and the gradient needs several times
+more.
+
+A pruned list from `mdfs.partition.neighbor_list` makes the force loop scale with the
+number of listed pairs, but without a cell list each build and the exclusion mask are
+still O(N^2). The list is fixed when the stepper is built and must be rebuilt by hand;
+see "Limitations" in the main [README](../README.md#limitations) for when it is valid.
+For larger or solvated systems use OpenMM/GROMACS.
 
 ## Acceleration status
 
@@ -86,9 +97,8 @@ thousand atoms. For larger or dilute/solvated systems, pass an O(N) neighbor lis
   velocity-Verlet / constrained BAOAB give a robust 2 fs and (with HMR) 4 fs. See
   `examples/nvt_constraints.py`.
 - **`lax.scan` loop — measured, not adopted.** Replacing the Python step loop with
-  an on-device scan gave ~0.9× (no gain) on the dense path: async dispatch already
-  hides per-step latency and the step is GPU-compute-bound, so scan only adds
-  complexity and breaks per-step callbacks.
+  an on-device scan gave ~0.9x (no gain) on the dense path: async dispatch already
+  hides per-step latency, so scan only adds complexity and breaks per-step callbacks.
 - **On-device cell list — future.** Would give O(N) neighbor search for large
   systems without the dense path's O(N²) memory; significant effort, and of
   limited benefit for the dense single-molecule regime mdfs targets.

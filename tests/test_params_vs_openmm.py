@@ -81,14 +81,19 @@ def test_dense_and_pairlist_agree_periodic_cutoff(poly_a_params):
     disp, _ = mdfs.periodic(box)
     bonded = mdfs.to_bonded_set(sp)
     dsf = DSFParams(alpha=2.0, r_cut=r_cut)
-    e_dense = mdfs.total_energy_fn(disp, bonded, mdfs.to_nonbonded_set(sp, r_cut_lj=r_cut, dsf=dsf))
-    e_pairs = mdfs.total_energy_fn(
-        disp, bonded, mdfs.to_nonbonded_set(sp, mdfs.all_pairs(sp.n_atoms), r_cut_lj=r_cut, dsf=dsf)
-    )
+    nb_dense = mdfs.to_nonbonded_set(sp, r_cut_lj=r_cut, dsf=dsf)
+    nb_pairs = mdfs.to_nonbonded_set(sp, mdfs.all_pairs(sp.n_atoms), r_cut_lj=r_cut, dsf=dsf)
+    e_dense = mdfs.total_energy_fn(disp, bonded, nb_dense)
+    e_pairs = mdfs.total_energy_fn(disp, bonded, nb_pairs)
     assert float(e_dense(R)) == pytest.approx(float(e_pairs(R)), rel=1e-9)
     f_dense = np.array(-jax.grad(e_dense)(R))
     f_pairs = np.array(-jax.grad(e_pairs)(R))
     assert np.max(np.abs(f_dense - f_pairs)) < 1e-6
+    # Atoms wrapped one by one across the box faces interact only through the minimum image.
+    R_split = mdfs.wrap(R + side / 2.0, box)
+    for nb in (nb_dense, nb_pairs):
+        e_whole = float(mdfs.nonbonded_energy(R, nb, disp))
+        assert float(mdfs.nonbonded_energy(R_split, nb, disp)) == pytest.approx(e_whole, rel=1e-9)
 
 
 def test_bonded_terms_match_openmm(reference, mdfs_pieces):
@@ -103,9 +108,9 @@ def test_bonded_terms_match_openmm(reference, mdfs_pieces):
             R, bonded.torsions, bonded.periodicity, bonded.torsion_k, bonded.phase
         )
     )
-    assert e_bond == pytest.approx(group_energy("HarmonicBondForce"), rel=1e-6)
-    assert e_ang == pytest.approx(group_energy("HarmonicAngleForce"), rel=1e-6)
-    assert e_tor == pytest.approx(group_energy("PeriodicTorsionForce"), rel=1e-6)
+    assert e_bond == pytest.approx(group_energy("HarmonicBondForce"), rel=1e-10)
+    assert e_ang == pytest.approx(group_energy("HarmonicAngleForce"), rel=1e-10)
+    assert e_tor == pytest.approx(group_energy("PeriodicTorsionForce"), rel=1e-10)
 
 
 def test_nonbonded_matches_openmm(reference, mdfs_pieces):
@@ -114,7 +119,8 @@ def test_nonbonded_matches_openmm(reference, mdfs_pieces):
     group_energy, _ = reference
     _sp, R, disp, _bonded, nb = mdfs_pieces
     e_nb = float(energy.nonbonded_energy(R, nb, disp))
-    assert e_nb == pytest.approx(group_energy("NonbondedForce"), rel=1e-6)
+    # rel=1e-7 leaves room for OpenMM versions that round the Coulomb constant differently.
+    assert e_nb == pytest.approx(group_energy("NonbondedForce"), rel=1e-7)
 
 
 def test_total_energy_matches_openmm_minus_cmap(reference, mdfs_pieces):
@@ -127,7 +133,7 @@ def test_total_energy_matches_openmm_minus_cmap(reference, mdfs_pieces):
         + group_energy("PeriodicTorsionForce")
         + group_energy("NonbondedForce")
     )
-    assert e_mdfs == pytest.approx(e_ref, rel=1e-6)
+    assert e_mdfs == pytest.approx(e_ref, rel=1e-7)
 
 
 def test_forces_match_openmm(reference, mdfs_pieces):
@@ -135,5 +141,4 @@ def test_forces_match_openmm(reference, mdfs_pieces):
     _sp, R, disp, bonded, nb = mdfs_pieces
     energy_fn = mdfs.total_energy_fn(disp, bonded, nb)
     f_mdfs = np.array(-jax.grad(energy_fn)(R))
-    max_abs = np.max(np.abs(f_ref))
-    assert np.max(np.abs(f_mdfs - f_ref)) < 1e-3 * max_abs
+    assert np.max(np.abs(f_mdfs - f_ref)) < 1e-3  # kJ/mol/nm

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "mdfs"
 dynamic = ["version"]
 authors = [{ name = "Zhaoyang Li", email = "zhaoyangli@stanford.edu" }]
-license = { file = "LICENSE" }
+license = "MIT"
 readme = "README.md"
 description = "Molecular dynamics from scratch (JAX, differentiable forces)"
 requires-python = ">=3.12"
@@ -14,7 +14,6 @@ keywords = ["molecular-dynamics", "jax", "simulation", "force-field", "openmm"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3.12",
   "Topic :: Scientific/Engineering :: Chemistry",
 ]
@@ -139,7 +138,9 @@ ignore_missing_imports = true
 addopts = "-v --tb=short --strict-markers --color=yes"
 testpaths = ["tests"]
 pythonpath = ["src"]
-env = ["TQDM_DISABLE=1"]
+# "D:" sets a default only: the small test systems run faster on CPU, and
+# `JAX_PLATFORMS=cuda make test` still exercises the GPU.
+env = ["TQDM_DISABLE=1", "D:JAX_PLATFORMS=cpu"]
 markers = [
   "slow: marks tests as slow (deselect with '-m \"not slow\"')",
   "gpu: marks tests that require a GPU",

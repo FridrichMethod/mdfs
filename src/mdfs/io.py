@@ -34,23 +34,33 @@ def mdtraj_topology_from_openmm(openmm_topology: object) -> md.Topology:
 
 @dataclass
 class TrajectoryRecorder:
-    """Accumulate frames during a run and write them as an MDTraj trajectory."""
+    """Accumulate frames during a run and write them as an MDTraj trajectory.
+
+    Periodic runs also save the box as the unit cell of each frame, which imaging and
+    minimum-image analysis of the file need.
+    """
 
     topology: md.Topology
     positions: list[np.ndarray] = field(default_factory=list)
     times: list[float] = field(default_factory=list)
+    boxes: list[np.ndarray] = field(default_factory=list)
 
     def __call__(self, step: int, state: State) -> None:  # noqa: ARG002
         """Record the current frame (callback form ``(step, state)``)."""
         self.positions.append(np.asarray(state.R, dtype=np.float64))
         self.times.append(float(state.t))
+        self.boxes.append(np.asarray(state.box, dtype=np.float64))
 
     def to_trajectory(self) -> md.Trajectory:
         """Return the recorded frames as an MDTraj ``Trajectory`` (nm)."""
         if not self.positions:
             raise ValueError("No frames recorded; nothing to write.")
         xyz = np.stack(self.positions)  # (T, N, 3) in nm
-        return md.Trajectory(xyz, self.topology, time=np.asarray(self.times))
+        traj = md.Trajectory(xyz, self.topology, time=np.asarray(self.times))
+        if self.boxes and np.all(np.stack(self.boxes) > 0):  # the box is zero in vacuum
+            traj.unitcell_lengths = np.stack(self.boxes)
+            traj.unitcell_angles = np.full_like(traj.unitcell_lengths, 90.0)
+        return traj
 
     def save(self, path: StrPath) -> None:
         """Save the recorded trajectory (format inferred from extension, e.g. .xtc/.dcd/.pdb)."""

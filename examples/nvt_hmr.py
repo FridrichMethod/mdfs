@@ -29,7 +29,7 @@ def main() -> None:
 
     # Repartition hydrogen masses so dt = 2 fs is stable.
     mass = jnp.asarray(mdfs.repartition_hydrogen_masses(sp.masses, sp.bonds))
-    R0 = mdfs.minimize_energy(energy_fn, jnp.asarray(sp.positions), max_iter=500).positions
+    R0 = mdfs.minimize_energy(energy_fn, jnp.asarray(sp.positions)).positions
     V0 = mdfs.maxwell_boltzmann_velocities(jax.random.PRNGKey(0), mass, 300.0, sp.n_atoms)
 
     state, step = mdfs.simulate_langevin(

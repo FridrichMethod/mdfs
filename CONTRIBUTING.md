@@ -5,7 +5,8 @@ Thanks for your interest in `mdfs`!
 ## Setup
 
 ```bash
-make venv          # creates .venv (Python 3.12) and installs everything
+make venv          # creates .venv (Python 3.12) with mdfs, the dev tools and CUDA JAX
+.venv/bin/pre-commit install -t pre-commit -t pre-push   # install the git hooks
 .venv/bin/python -c "import jax; print(jax.devices())"   # check GPU
 ```
 
@@ -20,7 +21,8 @@ make venv          # creates .venv (Python 3.12) and installs everything
    ```bash
    make format lint mypy bandit test
    ```
-   Slow / end-to-end tests: `make slow-test`.
+   Slow / end-to-end tests: `make slow-test`. Tests run on CPU by default; use
+   `JAX_PLATFORMS=cuda make test` to run them on the GPU.
 1. Use conventional-commit messages (`feat:`, `fix:`, `refactor:`, `test:`,
    `docs:`, `chore:`). Never bypass hooks with `--no-verify`.
 1. Open a PR once CI is green.

@@ -35,8 +35,8 @@ jobs:
 
       - name: Lint (ruff)
         run: |
-          .venv/bin/ruff check src tests
-          .venv/bin/ruff format --check src tests
+          .venv/bin/ruff check src tests examples benchmarks
+          .venv/bin/ruff format --check src tests examples benchmarks
 
       - name: Type check (mypy)
         run: .venv/bin/mypy src/mdfs

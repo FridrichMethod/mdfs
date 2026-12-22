@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -40,6 +42,17 @@ def test_dihedral_phi_known():
     R = jnp.array(_TRANS)
     phi = float(energy.dihedral_phi(R, jnp.array([[0, 1, 2, 3]]))[0])
     assert abs(abs(phi) - np.pi) < 1e-6
+
+
+def test_dihedral_sign_follows_iupac():
+    # Looking along j -> k, the far bond is a quarter turn clockwise -> phi = +pi/2.
+    R = jnp.array([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 1.0]])
+    dih = jnp.array([[0, 1, 2, 3]])
+    assert float(energy.dihedral_phi(R, dih)[0]) == pytest.approx(np.pi / 2, rel=1e-9)
+    # Only a phase other than 0 or pi makes the torsion energy depend on that sign.
+    n, k, phase = jnp.array([1.0]), jnp.array([2.0]), jnp.array([np.pi / 3])
+    expected = 2.0 * (1.0 + math.cos(np.pi / 2 - np.pi / 3))
+    assert float(energy.torsion_energy(R, dih, n, k, phase)) == pytest.approx(expected, rel=1e-9)
 
 
 def test_torsion_energy_analytic():
@@ -133,6 +146,49 @@ def test_exception_energy_matches_manual():
         float(energy.lj_12_6(jnp.array(1.0), jnp.array(0.3), jnp.array(r))) + ONE_4PI_EPS0 * 0.2 / r
     )
     assert float(energy.exception_energy(R, nb, disp)) == pytest.approx(expected, rel=1e-6)
+    lj_only = float(energy.exception_energy(R, nb._replace(k_e=0.0), disp))
+    assert lj_only == pytest.approx(expected - ONE_4PI_EPS0 * 0.2 / r, rel=1e-6)
+
+
+@pytest.mark.parametrize("pairs", [None, [[0, 1], [0, 2], [1, 2]]], ids=["dense", "pairs"])
+def test_epsilon_gradient_finite_with_zero_epsilon_atom(pairs):
+    # Hydroxyl and water hydrogens have epsilon = 0, where sqrt(eps_i * eps_j) is infinitely steep.
+    R = jnp.array([[0.0, 0.0, 0.0], [0.35, 0.0, 0.0], [0.0, 0.4, 0.0]])
+    disp, _ = mdfs.free()
+
+    def e(eps_type):
+        nb = energy.NonbondedSet(
+            pairs=None if pairs is None else jnp.array(pairs),
+            types=jnp.arange(3),
+            q=jnp.zeros(3),
+            lj_params=energy.LJMixParams(eps_type, jnp.array([0.3, 0.32, 0.1])),
+            exclude_mask=jnp.zeros((3, 3), dtype=bool),
+            exc_pairs=jnp.zeros((0, 2), dtype=jnp.int32),
+            exc_qq=jnp.zeros(0),
+            exc_sigma=jnp.zeros(0),
+            exc_eps=jnp.zeros(0),
+        )
+        return energy.nonbonded_energy(R, nb, disp)
+
+    eps_type = jnp.array([1.0, 0.5, 0.0])
+    g = np.array(jax.grad(e)(eps_type))
+    assert np.all(np.isfinite(g))
+    h = jnp.array([1e-5, 0.0, 0.0])
+    fd = (float(e(eps_type + h)) - float(e(eps_type - h))) / 2e-5
+    assert g[0] == pytest.approx(fd, rel=1e-6)
+
+
+@pytest.mark.parametrize("r", [0.2, 0.4, 0.9])
+def test_dsf_matches_fennell_gezelter(r):
+    qiqj, alpha, rc = 0.5, 2.0, 1.0
+    # Damped Coulomb erfc(alpha r)/r, minus its value and slope at the cutoff.
+    shift = math.erfc(alpha * rc) / rc
+    slope = math.erfc(alpha * rc) / rc**2 + (
+        2.0 * alpha / math.sqrt(math.pi) * math.exp(-((alpha * rc) ** 2)) / rc
+    )
+    expected = ONE_4PI_EPS0 * qiqj * (math.erfc(alpha * r) / r - shift + slope * (r - rc))
+    val = float(energy.coulomb_dsf_pair(jnp.array(qiqj), jnp.array(r), alpha, rc))
+    assert val == pytest.approx(expected, rel=1e-9)
 
 
 def test_dsf_value_and_force_zero_at_cutoff():
@@ -172,6 +228,26 @@ def test_nonbonded_cutoff_excludes_far_pairs():
     assert abs(float(energy.nonbonded_energy(far, nb, disp))) < 1e-9
     near = jnp.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.35]])  # within cutoff -> nonzero
     assert abs(float(energy.nonbonded_energy(near, nb, disp))) > 1e-6
+
+
+def test_dsf_uses_nonbonded_coulomb_constant():
+    disp, _ = mdfs.free()
+    nb = _two_atom_cutoff_nb(0.5)
+    R = jnp.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.35]])
+    no_coulomb = float(energy.nonbonded_energy(R, nb._replace(k_e=0.0), disp))
+    no_charge = float(energy.nonbonded_energy(R, nb._replace(q=jnp.zeros(2)), disp))
+    assert no_coulomb == pytest.approx(no_charge, rel=1e-9)
+
+
+def test_dsf_keeps_its_own_cutoff():
+    disp, _ = mdfs.free()
+    nb = _two_atom_cutoff_nb(0.5)
+    R = jnp.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.35]])
+    # Any LJ cutoff below 0.35 nm removes the LJ term only.
+    e = float(energy.nonbonded_energy(R, nb._replace(r_cut_lj=0.3), disp))
+    no_lj = nb._replace(lj_params=nb.lj_params._replace(eps_type=jnp.zeros(2)))
+    assert e == pytest.approx(float(energy.nonbonded_energy(R, no_lj, disp)), rel=1e-9)
+    assert abs(e) > 1.0
 
 
 def test_dihedral_grad_finite_at_exact_collinearity():
