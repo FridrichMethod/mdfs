@@ -57,7 +57,7 @@ def _check_cutoffs(box: jax.Array, nonbonded: NonbondedSet) -> None:
             " and ".join(missing),
         )
     for name, r_cut in cutoffs.items():
-        # box or r_cut has no concrete value while differentiating with respect to it.
+        # A traced box or r_cut (e.g. a gradient with respect to it) has no concrete value.
         if r_cut is None or isinstance(box, jax.core.Tracer) or isinstance(r_cut, jax.core.Tracer):
             continue
         # The tolerance admits r_cut == min(box) / 2 with a box rounded to float32.
@@ -81,7 +81,7 @@ def make_energy_fn(
     """
     displacement_fn, shift_fn, sim_box = _build_space(box)
     if box is not None:
-        _check_cutoffs(sim_box, nonbonded)
+        _check_cutoffs(box, nonbonded)  # not sim_box, which is always traced under jit
     # Reporters call this between steps; without jit it would run op by op, slowly on GPU.
     energy_fn = jax.jit(total_energy_fn(displacement_fn, bonded, nonbonded))
     return energy_fn, shift_fn, sim_box

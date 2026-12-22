@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 import mdfs
@@ -147,6 +148,9 @@ def test_make_energy_fn_rejects_cutoff_beyond_half_box():
         mdfs.make_energy_fn(jnp.array([3.0, 3.0, 2.0]), bonded, nb)
     with pytest.raises(ValueError, match=r"dsf\.r_cut"):
         mdfs.make_energy_fn(jnp.full(3, 2.0), bonded, nb._replace(r_cut_lj=1.0))
+    # A constant box is also checked under jit.
+    with pytest.raises(ValueError, match="r_cut_lj"):
+        jax.jit(lambda R: mdfs.make_energy_fn(np.full(3, 2.0), bonded, nb)[0](R))(jnp.zeros((3, 3)))
     # Exactly half the box is legal, although float32(2.8) / 2 rounds to just below 1.4.
     mdfs.make_energy_fn(jnp.full(3, 2.8, dtype=jnp.float32), bonded, nb)
 
@@ -155,8 +159,9 @@ def test_make_energy_fn_warns_on_box_without_cutoff(caplog):
     bonded, nb = _toy_water([0.0, 0.0, 0.0])[1:3]
     mdfs.make_energy_fn(jnp.full(3, 3.0), bonded, nb)
     assert not caplog.records
-    mdfs.make_energy_fn(jnp.full(3, 3.0), bonded, nb._replace(dsf=None))
-    assert "dsf" in caplog.text
+    mdfs.make_energy_fn(jnp.full(3, 3.0), bonded, nb._replace(dsf=None, r_cut_lj=None))
+    assert len(caplog.records) == 1
+    assert "r_cut_lj and dsf.r_cut" in caplog.text
 
 
 def test_make_energy_fn_works_under_jax_transforms():
