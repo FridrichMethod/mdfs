@@ -5,6 +5,81 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Periodic runs survive a molecule crossing a box face.** The shift function of
+  `periodic()` wrapped each atom separately, which tore bonds apart and destroyed the
+  run. `periodic()` no longer wraps positions; call `wrap()` for output.
+- **Dihedral sign.** `dihedral_phi` had the opposite sign from OpenMM and MDTraj, so force
+  fields with torsion phases other than 0 or pi (e.g. `amberfb15.xml`) gave wrong torsion
+  energies and forces. Results with the bundled ff19SB do not change.
+- **Unsupported systems are rejected.** `extract_system_params` raises `ValueError` for
+  constraints, unsupported or duplicate force classes (e.g. CHARMM36, implicit solvent),
+  virtual sites, and massless atoms, instead of silently dropping terms.
+- **Water keeps its bonds and angles** in `system_params_from_pdb`; OpenMM's default rigid
+  water left its atoms unbonded.
+- **`minimize_energy` no longer stops early.** It uses SciPy L-BFGS-B and relaxes poly_A
+  to about -600 kJ/mol in float32 and float64; the previous BFGS stopped after one
+  iteration in float32. The default `max_iter` is 5000 (was 1000).
+- **`steepest_descent` is stable by default.** The default `learning_rate` is 1e-6 (was
+  2e-5, about 15 times above the stability limit for poly_A, so stiff bonds oscillated
+  instead of relaxing).
+- **`MinimizationResult.converged` reflects the remaining forces.** `steepest_descent`
+  always reported True; it now compares the largest per-atom force with the new
+  `force_tol` argument (default 10 kJ/mol/nm). `minimize_energy` also requires that force
+  to be below 100 kJ/mol/nm.
+- **LINCS applies two length corrections** with a right-hand side that converges. With
+  one, constrained NVE at 4 fs with HMR heated steadily (about +3 kJ/mol/ps on poly_A,
+  now zero within error). Constrained trajectories change numerically.
+- **Mismatched constraint masses are rejected.** `velocity_verlet`, `langevin_baoab`, and
+  the `simulate_*` drivers raise `ValueError` when `constraints` was built with different
+  masses than the integrator's `mass`, which silently gave wrong dynamics.
+- `maxwell_boltzmann_velocities` raises `ValueError` when `constraints` is given without
+  `positions`; the constraints were silently ignored.
+- Gradients with respect to Lennard-Jones epsilon are finite when an atom has epsilon = 0
+  (hydroxyl and water hydrogens); they were NaN.
+- A custom `NonbondedSet.k_e` also applies to the main Coulomb sum under DSF; it rescaled
+  only the 1-4 pairs.
+- Systems whose bond, angle, or torsion force has no terms (e.g. an ion pair) no longer
+  raise `IndexError`.
+- `TrajectoryRecorder` saves the periodic box as the trajectory unit cell.
+
+### Changed
+
+- **Breaking:** `MinimizationResult.converged` is a required field (no default).
+- `make_energy_fn`, `simulate_nve`, and `simulate_langevin` raise `ValueError` when
+  `r_cut_lj` or `dsf.r_cut` exceeds half the shortest box side, and log a warning when a
+  box is given without cutoffs.
+- `make_energy_fn` returns a jitted energy function, so `EnergyLogger` reports are much
+  cheaper, especially on GPU.
+- `ONE_4PI_EPS0` is 138.93545764438198, the value OpenMM 8.5 uses (was 138.935456). This
+  improves nonbonded agreement with OpenMM from about 1e-8 to 3e-12 relative.
+- The CMAP warning says that the omitted term is part of the backbone phi/psi potential
+  and points to `ffxml="amber14/protein.ff14SB.xml"`, which mdfs covers fully.
+- Documentation: when a neighbor list is valid and what it costs, why the reported
+  temperature reads low at large timesteps, float32 versus float64, and why HMR leaves
+  equilibrium structure unchanged.
+
+### Removed
+
+- **Breaking:** the `constraints`, `nonbonded_method`, and `remove_cm_motion` keywords of
+  `system_params_from_pdb`. The first silently deleted the constrained bonds and the
+  other two had no effect; use `setup_hbond_constraints` and
+  `to_nonbonded_set(r_cut_lj=..., dsf=...)` instead.
+- **Breaking:** the `DSFParams.k_e` field. Set `k_e` on `NonbondedSet` or
+  `to_nonbonded_set` instead.
+
+### Tests
+
+- New checks of BAOAB position sampling and friction rate, bond lengths, along-bond
+  velocities, and energy in both constrained steppers, per-atom-mass velocity sampling,
+  and gradients through a short trajectory.
+- New checks of DSF against the Fennell-Gezelter formula, the minimum image in the energy
+  and the drivers, molecules crossing a box face, neighbor-list rebuilds, and ff14SB
+  against the complete OpenMM system. The OpenMM comparison tolerances are tighter.
+- The HMR stability test no longer depends on where the energy is sampled.
+- Tests run on CPU by default; set `JAX_PLATFORMS=cuda` to use the GPU.
+
 ## [0.1.1] - 2026-06-22
 
 Maintainability release: a consistency pass over numerical-softening handling and
