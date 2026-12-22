@@ -4,9 +4,12 @@ These wire together a periodic/free :mod:`mdfs.space`, the total energy from
 :mod:`mdfs.energy`, and an integrator from :mod:`mdfs.integrators`, returning an
 initial :class:`~mdfs.integrators.State` and a JIT-compiled stepper.
 
-The default pair list is static all-pairs (:func:`mdfs.partition.all_pairs`),
-which is correct for the small/vacuum systems mdfs targets. Larger or periodic
-systems can pass a cutoff pair list instead.
+Nonbonded forces default to the dense ``(N, N)`` path (``NonbondedSet.pairs is
+None``), which suits the small systems mdfs targets. A pair list can be passed
+instead, but it is fixed when the stepper is built and :func:`run` never updates
+it. It is valid only until some atom has moved half the skin; after that, call
+``NeighborListFns.update`` and build a new stepper (which recompiles), otherwise
+new neighbors do not interact.
 """
 
 from __future__ import annotations
