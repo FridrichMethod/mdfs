@@ -10,6 +10,13 @@ import mdfs
 
 POLY_A_PDB = Path(__file__).resolve().parent.parent / "assets" / "poly_A.pdb"
 
+WATER_PDB = """\
+HETATM    1  O   HOH A   1       0.000   0.000   0.000  1.00  0.00           O
+HETATM    2  H1  HOH A   1       0.957   0.000   0.000  1.00  0.00           H
+HETATM    3  H2  HOH A   1      -0.240   0.927   0.000  1.00  0.00           H
+END
+"""
+
 
 def test_poly_a_counts(poly_a_params):
     sp = poly_a_params
@@ -58,3 +65,12 @@ def test_builders_shapes(poly_a_params):
 def test_system_params_from_pdb_roundtrip():
     sp, topology = mdfs.system_params_from_pdb(POLY_A_PDB)
     assert sp.n_atoms == topology.getNumAtoms() == 103
+
+
+def test_system_params_from_pdb_keeps_water_bonds(tmp_path):
+    """OpenMM makes water rigid by default, which would leave its atoms unbonded here."""
+    pdb = tmp_path / "water.pdb"
+    pdb.write_text(WATER_PDB)
+    sp, _ = mdfs.system_params_from_pdb(pdb, ffxml="amber14/tip3p.xml", add_hydrogens=False)
+    assert sp.bonds.shape == (2, 2)
+    assert sp.angles.shape == (1, 3)

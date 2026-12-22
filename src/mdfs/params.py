@@ -301,23 +301,24 @@ def system_params_from_pdb(
     *,
     add_hydrogens: bool = True,
     ph: float = 7.0,
-    nonbonded_method: type = NoCutoff,
-    constraints: object | None = None,
-    remove_cm_motion: bool = False,
 ) -> tuple[SystemParams, Topology]:
     """Convenience: PDB -> (optional addH) -> ``createSystem`` -> :class:`SystemParams`.
 
     Returns the extracted parameters and the (protonated) OpenMM ``Topology`` for
-    downstream trajectory writing. Defaults build a vacuum, unconstrained system.
+    downstream trajectory writing. The system is built without cutoffs or constraints
+    (water is flexible); choose those in mdfs instead, with :func:`to_nonbonded_set` and
+    :func:`mdfs.constraints.setup_hbond_constraints`.
     """
     topology, positions, forcefield = prepare_topology(
         pdb_path, ffxml, add_hydrogens=add_hydrogens, ph=ph
     )
+    # OpenMM drops the bonds and angles it constrains, and water is rigid by default.
     system = forcefield.createSystem(
         topology,
-        nonbondedMethod=nonbonded_method,
-        constraints=constraints,
-        removeCMMotion=remove_cm_motion,
+        nonbondedMethod=NoCutoff,
+        constraints=None,
+        rigidWater=False,
+        removeCMMotion=False,
     )
     return extract_system_params(system, topology, positions), topology
 
