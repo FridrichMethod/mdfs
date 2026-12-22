@@ -164,8 +164,13 @@ def coulomb_plain(
 class DSFParams(NamedTuple):
     """Damped-shifted-force Coulomb parameters (for periodic/cutoff electrostatics).
 
-    Note: the position-independent DSF self-energy term ``-k_e (alpha/sqrt(pi)) sum_i q_i^2``
-    is omitted; it does not affect forces or dynamics but offsets absolute energies.
+    ``alpha`` damps real pair interactions as well as cutoff artifacts. About 2 /nm is
+    usual for dense polar liquids with ``r_cut`` near 1.2 nm, but an isolated solute with
+    a long cutoff needs weak damping (about 0.5 /nm).
+
+    The constant self-energy, which does not affect forces, and the correction for
+    excluded pairs are omitted, so absolute DSF energies are not comparable with plain
+    Coulomb or Ewald. Compare energies only at the same ``alpha`` and ``r_cut``.
     """
 
     alpha: float  # damping (1/nm)
@@ -226,6 +231,10 @@ class NonbondedSet(NamedTuple):
     atoms. Provide an explicit ``(Np, 2)`` pair list (e.g. from
     :func:`mdfs.partition.neighbor_list`) to use the O(N) pair-list path for
     larger systems.
+
+    ``exc_qq``, ``exc_sigma`` and ``exc_eps`` are independent copies, so scale them
+    together with ``q`` or ``lj_params``. A gradient with respect to ``q`` or
+    ``eps_type`` alone leaves out the 1-4 pairs.
 
     ``shift_lj`` (default True) shifts the LJ energy to zero at ``r_cut_lj`` for
     energy continuity. Note this removes only the energy jump, not the force
